@@ -130,7 +130,7 @@ effect(()=>{if(!pin)return
 function handle(e){if(/^\d$/.test(e.key))key(e.key);if(e.key==='Backspace')key('←');if(e.key==='Escape')key('C');if(e.key==='Enter'){e.preventDefault();if(digits.length===6)login({pin:digits})}}
 window.addEventListener('keydown',handle);return()=>window.removeEventListener('keydown',handle)})
 const [clock,ampm]=now.toLocaleTimeString('en-US',{timeZone:tz,hour:'numeric',minute:'2-digit'}).split(' ')
-return <main className="login"><section className="photo">{info.background&&<img src={info.background} onError={e=>{e.currentTarget.style.display='none'}}/>}<div className="brand"><ShoppingBasket/>SN SUPER MART<sup>SL</sup></div><div className="clock">{clock}<small>{ampm}</small><strong>{now.toLocaleDateString(si?'si-LK':'en-GB',{timeZone:tz,weekday:'long',day:'numeric',month:'long'}).replace(',','')}</strong></div></section>
+return <main className="login"><section className="photo"><img src={info.background||'/market.jpg'} onError={e=>{e.currentTarget.style.display='none'}}/><div className="brand"><ShoppingBasket/>SN SUPER MART<sup>SL</sup></div><div className="clock">{clock}<small>{ampm}</small><strong>{now.toLocaleDateString(si?'si-LK':'en-GB',{timeZone:tz,weekday:'long',day:'numeric',month:'long'}).replace(',','')}</strong></div></section>
 <section className="auth"><Status info={info}/><form onSubmit={e=>{e.preventDefault();if(!pin)login(Object.fromEntries(new FormData(e.currentTarget)))}}>
 <div className="eyebrow">{info.sync==='Offline'?'OFFLINE CHECKOUT':'STAFF TERMINAL'}</div><h1>{reset?'Reset password':'Welcome back'}</h1><p>{info.sync==='Offline'?'Use your last online sign-in on this device.':pin?'Enter your staff PIN':'Sign in to SN Super Mart POS'}</p>
 <div className="tabs">{['Email','Staff PIN'].map((t,i)=><button key={t} type="button" className={pin===!!i&&!reset?'chosen':''} onClick={()=>{tab(!!i);set('');mode('');message('')}}>{i?<Grip/>:<Mail/>}{t}</button>)}</div>
@@ -372,8 +372,8 @@ const reportRows=d.staff?.map(u=>{const list=bills.filter(e=>e.actor===u.id),n=l
 const nBills=bills.filter(e=>e.type==='sale').length
 const details=[['Credit issued (net)',rs(net(v=>v.credit||0))],['Invoices',nBills],['Average bill',rs(nBills?sales/nBills:0)],['Cash',rs(net(v=>v.cash))],['Card',rs(net(v=>['Split','Card'].includes(v.method)?v.total-v.cash:0))],['Bank / QR',rs(net(v=>['Bank transfer','Bank Transfer','QR'].includes(v.method)?v.total:0))],['Discounts',rs(net(v=>v.discount))],['Returns',rs(sum(bills.filter(e=>e.type==='refund'),e=>e.data.total))],['Expenses',rs(expenses)]]
 const headers=['Staff','Bills','Net sales','Cash','Other','Discounts','Refunds','Average']
-return <div className="app"><nav><ShoppingBasket className="mark"/>{nav.map(([name,Icon],i)=>(admin||i<5)&&<button key={name} title={navName(i)} aria-label={navName(i)} className={page===i?'on':''} onClick={()=>path(i)}><Icon/></button>)}<div style={{flex:1}}/><button title="Shortcuts" onClick={()=>show('Shortcuts')}><Keyboard/></button><button title="Lock F6" onClick={lock}><LockKeyhole/></button></nav>
-<div className="workspace"><header><b className="identity">{d.settings.name}</b><h2>{page===0?t('Create Transaction','නව විකිණීම'):navName(page)}</h2><Status info={d}/><button aria-label="Printer settings" title="Printer settings" onClick={()=>show('Printer')}><Printer/></button><button onClick={toggle}><Languages/>{si?'EN':'සිං'}</button><button onClick={lock}>{me.name}<LockKeyhole/></button></header>
+return <div className="app"><nav><ShoppingBasket color="#c4f479"/>{nav.map(([name,Icon],i)=>(admin||i<5)&&<button key={name} title={navName(i)} aria-label={navName(i)} className={page===i?'on':''} onClick={()=>path(i)}><Icon/></button>)}<div style={{flex:1}}/><button title="Shortcuts" onClick={()=>show('Shortcuts')}><Keyboard/></button><button title="Lock F6" onClick={lock}><LockKeyhole/></button></nav>
+<div className="workspace"><header><h2>{page===0?t('Create Transaction','නව විකිණීම'):navName(page)}</h2><Status info={d}/><button aria-label="Printer settings" title="Printer settings" onClick={()=>show('Printer')}><Printer/></button><button onClick={toggle}><Languages/>{si?'EN':'සිං'}</button><button onClick={lock}>{me.name}<LockKeyhole/></button></header>
 {(d.offline||d.localCount>0)&&<div className="offline-note"><Cloud/>{d.localCount||0} sales on this device · {d.localError||(localLogin?'Sign in online with the same account to sync':d.offline?'Offline · sales saved here until reconnection':'Waiting to sync')}
 {localLogin?<button onClick={lock}>Sign in</button>:<button onClick={()=>refresh().catch(e=>notice(e.message))}>Retry sync</button>}</div>}
 {page===0?<div className="sale"><section className="catalog"><div className="row"><label className="search"><Search/><input inputMode="none" ref={input} value={q} placeholder={t('Search products… (F2)','භාණ්ඩ සොයන්න')} onChange={e=>{search(e.target.value);highlight(0);category('')}}/></label><label className="search"><ScanLine/><input inputMode="none" placeholder="Barcode or SKU" ref={scan}/></label><button className="green" onClick={()=>code(scan.current.value)}>Add</button><button onClick={()=>path(1)}><PauseCircle/>{navName(1)}</button></div>
@@ -382,54 +382,15 @@ return <div className="app"><nav><ShoppingBasket className="mark"/>{nav.map(([na
 <section className="cart"><div className="row"><h3>{t('Transaction details','බිල්පත')}</h3><b>{cart.length}</b><button disabled={!cart.length} onClick={hold}><PauseCircle/>{t('Hold','රඳවන්න')}</button></div><button onClick={()=>show('Customer')}><UserPlus/>{draft.customer||t('Add customer','පාරිභෝගිකයා')}<ChevronRight/></button>
 <div className="items">{!cart.length?<center><ShoppingBag size={32}/><h4>{t('Your sale is empty','භාණ්ඩ නැත')}</h4>{t('Scan a barcode or tap any item to ring up a sale','බාර්කෝඩය කියවන්න හෝ භාණ්ඩයක් තෝරන්න')}</center>:cart.map((p,i)=><section key={p.id} onClick={()=>select(i)} className={i===selected?'chosen':''}><div className="spread">{si?p.si:p.name}<strong>{rs(round(p.price*p.count))}</strong></div><div className="row"><button onClick={()=>put(p,Math.max(0,p.count-1),true)}><Minus/></button><button onClick={()=>edit(p)}>{p.count} {p.unit}</button><button onClick={()=>put(p,1)}><Plus/></button><button onClick={e=>{e.stopPropagation();put(p,0,true)}}><Trash2/></button></div></section>)}</div>
 <section><div className="spread">{t('Subtotal','උප එකතුව')}<span>{rs(subtotal)}</span></div><button disabled={!cart.length} onClick={()=>show('Discount',{value:''})}>{t('Discount','වට්ටම')} {rs(draft.discount||0)}</button><h3 className="spread">{t('Total','එකතුව')}<span>{rs(total)}</span></h3></section><button disabled={!total} className="primary" onClick={pay}>{t('Review & pay','ගෙවන්න')} · F9 <ArrowRight/></button></section></div>:
-<div className={"panel view-"+page}>
+<div className="panel">
 {page===1&&table(['Cashier','Held at','Items','Customer',''],d.held.map(h=>[h.name,date(h.time),h.data.lines.length,h.data.customer,<div className="row">{me.id===h.actor&&<button onClick={async()=>{if(cart.length&&!await hold())return;send('resume',{id:h.id})}}>Resume</button>}{admin&&<button onClick={()=>show('Transfer',{id:h.id})}>Transfer</button>}</div>]))}
 {page===2&&<>{admin&&<button onClick={()=>exportCSV([['Invoice','Time','Type','Cashier','Method','Amount'],...history.filter(e=>['sale','refund'].includes(e.type)).map(e=>[e.data.invoice,date(e.time),e.type,e.name,e.data.method,e.data.total])])}>Export all sales</button>}<input autoFocus inputMode="none" placeholder="Invoice, customer or cashier" value={q} onChange={e=>search(e.target.value)}/>{salesTable(saleList.filter(e=>matchesInvoice(e,q.trim().toUpperCase())||[e.name,e.data.customer,e.data.invoice,e.data.offlineRef,day(e.time),e.data.method,...e.data.items.flatMap(p=>[p.name,p.si])].join(' ').toLowerCase().includes(q.toLowerCase())).reverse())}</>}
 {(page===3||page===7)&&<><button className="green" onClick={()=>person(page===3?'Customer details':'Supplier')}><Plus/>Add {page===3?'customer':'supplier'}</button>{table(page===3?['Name','Phone',admin?'Credit balance':'Credit on my sales']:['Name','Phone'],(page===3?d.customers:d.suppliers).map(p=>page===3?[p.name,p.phone,rs(net(v=>v.credit||0,history.filter(e=>['sale','refund'].includes(e.type)&&e.data.customerId===p.id)))]:[p.name,p.phone]))}</>}
 {page===7&&<><h3>Goods received</h3>{table(['GRN','Supplier','Reference','Item','Batch','Expiry','Qty','Cost','Paid','Due'],history.filter(e=>e.type==='purchase').reverse().map(e=>[e.id.slice(0,8),e.data.supplier,e.data.reason,e.data.name,e.data.batch,e.data.expiry,e.data.delta,rs(e.data.total),rs(e.data.paid),rs(e.data.balance)]))}</>}
 {page===4&&<>{opened&&<div className="row">Sales since opening · {rs(net(v=>v.total,history.slice(history.indexOf(shift)+1).filter(e=>e.actor===me.id&&e.register===d.reg&&['sale','refund'].includes(e.type))))}{admin&&<><button onClick={()=>show('Deposit')}>Deposit</button><button onClick={()=>show('Withdraw')}>Withdraw</button></>}</div>}<button className="green" onClick={()=>show(opened?'Close shift':'Open shift')}>{opened?'Close shift':'Open shift'}</button>{table(['Cashier','Register','Time','Shift','Cash','Expected','Variance'],history.filter(e=>['open','close'].includes(e.type)).reverse().map(e=>[e.name,e.register,date(e.time),e.type,rs(e.data.amount),e.type==='close'?rs(e.data.expected):'—',e.type==='close'?rs(e.data.amount-e.data.expected):'—']))}</>}
-{page===5&&<div className="overview">
- <div className="side">
-  <div className="spread"><h3>Register</h3><button onClick={()=>path(13)}><Settings/>Settings</button></div>
-  <div className="station"><Monitor/><div><b>{d.settings.name}</b><small>{d.reg} · {me.name}</small></div></div>
-  <div className="spread"><b>Inventory coverage</b><strong>{products.length?Math.round(100*(products.length-low.length)/products.length):0}%</strong></div>
-  <div className="ticks">{Array.from({length:48},(_,i)=><i key={i} style={{background:products.length?i<48*(1-low.length/products.length)?'#0bb28c':'#edac44':'#ddd'}}/>)}</div>
-  <div className="spread"><small>{products.length-low.length} in stock</small><small>{low.length} low or empty</small></div>
-  <div className="mini">{[['Products',products.length,6],['Customers',d.customers.length,3],['Held',d.held.length,1]].map(([key,n,target])=><button key={key} onClick={()=>path(target)}><strong>{n}</strong>{key}</button>)}</div>
-  <div className="spread"><h3>Quick actions</h3></div>
-  {nav.slice(6,12).map(([title,Icon],i)=><button className="jump" key={title} onClick={()=>path(i+6)}><Icon/>{navName(i+6)}<ChevronRight/></button>)}
-  <button className="jump" onClick={()=>path(14)}><ScanLine/>{navName(14)}<ChevronRight/></button>
-  <button className="jump" onClick={()=>show('Printer')}><Printer/>Printer setup<ChevronRight/></button>
-  <div className="connection"><Cloud/><div><b>{d.offline?'Working offline':d.localCount?'Sales waiting':'Register connected'}</b><small>{d.localCount||0} pending on this device</small></div></div>
- </div>
- <div className="overview-main">
-  <div className="spread overview-head"><button className="primary" onClick={()=>path(0)}><Plus/>{navName(0)}</button>{range}</div>
-  <div className="kpis">{[
-   [Wallet,t('Sales','විකුණුම්'),rs(sales),nBills+' invoices',2],
-   [ChartColumn,'Net profit',rs(gross-expenses),rs(expenses)+' expenses',9],
-   [Package,'Stock value',rs(sum(products,p=>p.cost*p.qty)),low.length+' low stock',6]
-  ].map(([Icon,title,value,detail,target])=><button key={title} onClick={()=>path(target)}>
-   <div className="row"><Icon/>{title}<ChevronRight/></div><strong>{value}</strong><small>{detail}</small>
-  </button>)}</div>
-  <div className="widget"><div className="spread"><h3>Recent sales</h3><button onClick={()=>path(2)}>View all<ArrowRight/></button></div>
-   {salesTable(bills.filter(e=>e.type==='sale').slice(-5).reverse())}
-  </div>
-  <div className="widget"><div className="spread"><h3>Stock tracker <small>{active.length}</small></h3>
-   <label className="search"><Search/><input placeholder="Find a product" value={q} onChange={e=>search(e.target.value)}/></label><button onClick={()=>path(6)}>Inventory<ArrowRight/></button>
-  </div>
-  <div className="stock-list">{active.filter(match).sort((a,b)=>Number(b.qty<=b.min)-Number(a.qty<=a.min)).slice(0,8).map(p=>
-   <button key={p.id} onClick={()=>show('Product',p)}>{p.image?<img src={p.image} onError={e=>{if(!e.currentTarget.src.endsWith('/icon.svg'))e.currentTarget.src='/icon.svg'}}/>:<Package/>}
-    <div><b>{p.name}</b><small>{p.category} · {p.barcode}</small></div>
-    <span className={p.qty<=p.min?'tag warn':'tag'}>{p.qty<=p.min?'Low stock':'In stock'}</span>
-    <span>{p.qty} {p.unit}</span><b>{rs(p.price)}</b><ChevronRight/>
-   </button>)}
-   {!active.filter(match).length&&<p>No matching products</p>}
-  </div></div>
- </div>
-</div>}
-{page===9&&<><div className="spread"><button className="primary" onClick={()=>path(0)}><ShoppingCart/>{navName(0)}<ArrowRight/></button>{range}</div>
+{(page===5||page===9)&&<><div className="spread"><button className="primary" onClick={()=>path(0)}><ShoppingCart/>{navName(0)}<ArrowRight/></button>{range}</div>
 <div className="stats">{[[t('Sales','විකුණුම්'),rs(sales)],['Gross profit',rs(gross)],['Net profit',rs(gross-expenses)],['Stock value',rs(sum(products,p=>p.cost*p.qty))],['Low stock',low.length],['Pending sync',d.pending],...details].map(([k,v])=><section key={k}>{label(k)}<h2>{v}</h2></section>)}</div>
-<><div className="spread"><h3>Cashier performance</h3><button onClick={()=>exportCSV([headers,...reportRows])}>Export CSV</button></div>{table(headers,reportRows)}
+{page===5?<><div className="row">{nav.slice(6).map(([label,Icon],i)=><button key={label} onClick={()=>path(i+6)}><Icon/>{navName(i+6)}</button>)}</div>{!!low.length&&<button onClick={()=>path(6)}>Check stock · {low.slice(0,6).map(p=>p.name+' ('+p.qty+')').join(', ')}</button>}<h3>Recent sales</h3>{salesTable(bills.filter(e=>e.type==='sale').slice(-10).reverse())}</>:<><div className="spread"><h3>Cashier performance</h3><button onClick={()=>exportCSV([headers,...reportRows])}>Export CSV</button></div>{table(headers,reportRows)}
 <h3>Products sold</h3>{table(['Product','Quantity','Before bill discounts','Cost'],products.map(p=>{const line=v=>v.items.find(l=>l.id===p.id);return [p.name,net(v=>line(v)?.count||0),rs(net(v=>line(v)?.sum||0)),rs(net(v=>(line(v)?.count||0)*(line(v)?.cost||0)))]}).filter(r=>r[1]))}
 <h3>Categories</h3>{table(['Category','Before bill discounts','Cost'],[...new Set(bills.flatMap(e=>e.data.items.map(p=>p.category)))].map(c=>[c,rs(net(v=>sum(v.items.filter(p=>p.category===c),p=>p.sum))),rs(net(v=>sum(v.items.filter(p=>p.category===c),p=>p.cost*p.count)))]))}
 <h3>Payment totals</h3>{table(['Method','Amount'],paymentMethods.map(m=>[m,rs(net(v=>{
@@ -437,7 +398,7 @@ return <div className="app"><nav><ShoppingBasket className="mark"/>{nav.map(([na
  if(m==='Credit')return v.credit||0
  if(m==='Card'&&v.method==='Split')return v.total-v.cash
  return (v.method==='Bank transfer'?'Bank Transfer':v.method)===m?v.total:0
-}))]))}</></>}
+}))]))}</>}</>}
 {page===6&&<><div className="row"><input placeholder="Find a product" value={q} onChange={e=>search(e.target.value)}/><button className="green" onClick={()=>show('Product',{unit:'Each',qty:0,min:5})}><Plus/>New product</button><button onClick={()=>path(14)}>Physical stock count</button></div>{table(['Product','Category','Code','Stock','Cost','Price','Actions'],products.filter(match).map(p=>[<button onClick={()=>show('Product',p)}>{p.name}{p.disabled?' (inactive)':''}</button>,p.category,p.barcode,<b style={{color:p.qty<=p.min?'#bc4800':''}}>{p.qty} {p.unit}</b>,rs(p.cost),rs(p.price),<div className="row">{['Purchase','Count','Adjust'].map(a=><button key={a} onClick={()=>show(a,{id:p.id,cost:p.cost,name:p.name,qty:p.qty})}>{a}</button>)}</div>]))}
 <h3>Stock movements</h3>{table(['Time','Type','Product','Change','Reference','By'],history.filter(e=>['purchase','count','adjust'].includes(e.type)).reverse().map(e=>[date(e.time),e.type,e.data.name,e.data.delta,[e.data.supplier,e.data.reason].join(' '),e.name]))}</>}
 {page===8&&<><button className="green" onClick={()=>show('Expense')}>Record expense</button>{table(['Date','Expense','Amount'],history.filter(e=>e.type==='expense').map(e=>[date(e.time),e.data.name,rs(e.data.amount)]))}</>}
