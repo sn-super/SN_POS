@@ -244,7 +244,9 @@ const received=cash?money(number(b.received)):0
 check(cash<=total&&received>=cash,'Insufficient payment')
 const seq=Number(get('seq')||0)+1;set('seq',seq)
 const {name,address,phone,footer,email,logo}=settings
-return event(write(a,{items,customer,customerId,credit,discount,approved,subtotal,total,savings,method,cash,received,change:money(received-cash),invoice:reg.replaceAll('-','')+'-'+String(seq).padStart(6,'0'),store:{name,address,phone,footer,email,logo}},b.request))
+if(b.offlineTime!==undefined)check(Number.isSafeInteger(b.offlineTime)&&b.offlineTime>0,'Invalid offline sale time')
+const offlineRef=b.offlineTime?'OFF-'+b.request.replaceAll('-','').slice(0,12).toUpperCase():undefined
+return event(write(a,{offlineRef,offlineTime:b.offlineTime,items,customer,customerId,credit,discount,approved,subtotal,total,savings,method,cash,received,change:money(received-cash),invoice:reg.replaceAll('-','')+'-'+String(seq).padStart(6,'0'),store:{name,address,phone,footer,email,logo}},b.request))
 }
 check(admin)
 if(a==='stocktake'){

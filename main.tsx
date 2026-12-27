@@ -1,3 +1,5 @@
+import {prepare,unlock,pending,enqueue,acknowledge,display} from './offline'
+import {choosePrinter,printUsb} from './printer'
 /// <reference types="vite/client" />
 import React,{useState as state,useEffect as effect,useRef} from 'react'
 import {createRoot} from 'react-dom/client'
@@ -7,16 +9,98 @@ import '@fontsource-variable/manrope'
 import '@fontsource/noto-sans-sinhala/400.css'
 import '@fontsource/noto-sans-sinhala/700.css'
 import './style.css'
+import './workspace.css'
 if('serviceWorker'in navigator)navigator.serviceWorker.register('/sw.js')
 let token='',last=Date.now(),write=Promise.resolve<any>(null)
 const recovery=Object.fromEntries(new URLSearchParams(location.hash.slice(1)))
 if(recovery.type==='recovery')history.replaceState({},'','/')
+let current:any=null,localLogin=false,loading:any=null
+class ConnectionError extends Error{}
+async function remote(a,b:any={},session=token){
+ let r,v
+ try{
+  r=await fetch('/api/'+a,{method:'POST',headers:{'Content-Type':'application/json',Authorization:session},body:JSON.stringify(b),signal:AbortSignal.timeout(a==='sale'?12000:8000)})
+  if(r.ok&&a==='backup')return r.blob()
+  v=await r.json()
+ }catch{throw new ConnectionError('Register unavailable. Check your connection.')}
+ if(r.status>=500&&r.status!==503)throw new ConnectionError('Server unavailable. Try again when connected.')
+ if(!r.ok)throw Error(v.error||'Register request declined')
+ return v
+}
+async function readState(b,session){
+ let offline=localLogin,error='',v=current
+ if(!localLogin){
+  try{
+   v=await remote('state',b,session)
+   if(session!==token)return
+   current=v
+  }catch(e){if(!(e instanceof ConnectionError)||!v?.hosted)throw e;offline=true}
+ }
+ if(!v?.hosted)return v
+ if(v.expires&&v.expires<Date.now())throw Error('Session locked')
+ let rows=await pending(v)
+ if(!offline&&rows.length){
+  for(const row of rows){
+   if(session!==token)return
+   try{
+    await remote('sale',row.payload,session)
+    await acknowledge(v,row.payload.request)
+   }catch(e){
+    if(e.message==='Session locked')throw e
+    if(e instanceof ConnectionError)offline=true
+    else error=row.event.data.invoice+' · '+e.message
+    break
+   }
+  }
+  try{
+   const fresh=await remote('state',b,session)
+   if(session!==token)return
+   current=v=fresh
+   rows=await pending(v)
+  }catch(e){if(!(e instanceof ConnectionError))throw e;offline=true}
+ }
+ return display(v,rows,offline,error)
+}
 async function api(a,b:any={}){
-const r=await fetch('/api/'+a,{method:'POST',headers:{'Content-Type':'application/json',Authorization:token},body:JSON.stringify(b)})
-if(r.ok&&a==='backup')return r.blob()
-const v=await r.json()
-if(!r.ok)throw Error(v.error)
-return v
+ if(a==='info'){
+  try{return await remote(a,b)}catch(e){
+   if(!(e instanceof ConnectionError))throw e
+   return {hosted:true,enrolled:localStorage.offlineLogin==='pin',sync:'Offline'}
+  }
+ }
+ if(a==='login'){
+  current=null;localLogin=false
+  try{return await remote(a,b)}catch(e){
+   if(!(e instanceof ConnectionError))throw e
+   current=await unlock(b);localLogin=true
+   return {token:'offline',name:current.me.name}
+  }
+ }
+ if(a==='state'){
+  const session=token
+  if(loading?.session===session)return loading.promise
+  const promise=readState(b,session).finally(()=>{if(loading?.promise===promise)loading=null})
+  loading={session,promise};return promise
+ }
+ if(a==='lock'){
+  const wasLocal=localLogin
+  current=null;localLogin=false
+  if(!wasLocal)return remote(a,b)
+  return
+ }
+ const v=current
+ try{
+  if(localLogin||v?.hosted&&!navigator.onLine)throw new ConnectionError('This action needs a connection. Offline checkout is available.')
+  return await remote(a,b)
+ }catch(e){
+  if(!(e instanceof ConnectionError)||!v?.hosted)throw e
+  if(a==='draft')return
+  if(a!=='sale')throw e
+  try{return await enqueue(v,b)}catch(err){
+   if(err instanceof DOMException)throw Error('Device storage failed. Check sales before retrying.')
+   throw err
+  }
+ }
 }
 const round=n=>Math.round((n+Number.EPSILON)*100)/100,fmt=n=>Number(n).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}),rs=n=>'Rs. '+fmt(n)
 const tz='Asia/Colombo',date=n=>new Date(n).toLocaleString('en-GB',{timeZone:tz,dateStyle:'medium',timeStyle:'short'}),day=n=>new Date(n).toLocaleDateString('sv-SE',{timeZone:tz})
@@ -33,10 +117,10 @@ async function login(b){
 if(busy)return
 wait(true);message('')
 try{
-if(info.hosted&&!navigator.onLine)throw Error('Connect to the internet to use this register.')
-if(!b.pin&&!navigator.onLine)throw Error('You are offline. Use your Staff PIN to sign in.')
+
+
 if(reset){await api(reset,{...b,session:recovery});message(reset==='recover'?'Password changed. Sign in again.':'Check your email for a reset link.');mode('');recovery.type='';return}
-const u=await api('login',b);token=u.token;await start(u)
+const u=await api('login',b);token=u.token;await start(u,b)
 }catch(e){message(e.message);set('')}finally{wait(false)}
 }
 function key(k){if(busy)return
@@ -46,9 +130,9 @@ effect(()=>{if(!pin)return
 function handle(e){if(/^\d$/.test(e.key))key(e.key);if(e.key==='Backspace')key('←');if(e.key==='Escape')key('C');if(e.key==='Enter'){e.preventDefault();if(digits.length===6)login({pin:digits})}}
 window.addEventListener('keydown',handle);return()=>window.removeEventListener('keydown',handle)})
 const [clock,ampm]=now.toLocaleTimeString('en-US',{timeZone:tz,hour:'numeric',minute:'2-digit'}).split(' ')
-return <main className="login"><section className="photo"><img src={info.background||'/market.jpg'} onError={e=>{e.currentTarget.style.display='none'}}/><div className="brand"><ShoppingBasket/>SN SUPER MART<sup>SL</sup></div><div className="clock">{clock}<small>{ampm}</small><strong>{now.toLocaleDateString(si?'si-LK':'en-GB',{timeZone:tz,weekday:'long',day:'numeric',month:'long'}).replace(',','')}</strong></div></section>
+return <main className="login"><section className="photo">{info.background&&<img src={info.background} onError={e=>{e.currentTarget.style.display='none'}}/>}<div className="brand"><ShoppingBasket/>SN SUPER MART<sup>SL</sup></div><div className="clock">{clock}<small>{ampm}</small><strong>{now.toLocaleDateString(si?'si-LK':'en-GB',{timeZone:tz,weekday:'long',day:'numeric',month:'long'}).replace(',','')}</strong></div></section>
 <section className="auth"><Status info={info}/><form onSubmit={e=>{e.preventDefault();if(!pin)login(Object.fromEntries(new FormData(e.currentTarget)))}}>
-<div className="eyebrow">STAFF TERMINAL</div><h1>{reset?'Reset password':'Welcome back'}</h1><p>{pin?'Enter your staff PIN':'Sign in to SN Super Mart POS'}</p>
+<div className="eyebrow">{info.sync==='Offline'?'OFFLINE CHECKOUT':'STAFF TERMINAL'}</div><h1>{reset?'Reset password':'Welcome back'}</h1><p>{info.sync==='Offline'?'Use your last online sign-in on this device.':pin?'Enter your staff PIN':'Sign in to SN Super Mart POS'}</p>
 <div className="tabs">{['Email','Staff PIN'].map((t,i)=><button key={t} type="button" className={pin===!!i&&!reset?'chosen':''} onClick={()=>{tab(!!i);set('');mode('');message('')}}>{i?<Grip/>:<Mail/>}{t}</button>)}</div>
 {pin?<><div className="dots">{Array.from({length:6},(_,i)=><i key={i} className={digits.length>i?'filled':''}/>)}</div><Pad press={key} pin/></>:<>
 {reset!=='recover'&&<label>Email address<div><input type="email" required name="email" autoComplete="username" placeholder="Enter email address"/></div></label>}
@@ -64,7 +148,7 @@ function receiptFooter(footer=''){
 const paymentMethods=['Cash','Credit','QR','Card','Bank Transfer']
 function Receipt({sale,copy=false}){
  const d=sale.data,s=d.store,ref=useRef(null)
- const stamp=new Date(sale.time)
+ const stamp=new Date(d.offlineTime||sale.time)
  const printedDate=stamp.toLocaleDateString('en-US',{timeZone:tz,month:'short',day:'numeric',year:'numeric'})+', '+stamp.toLocaleTimeString('en-US',{timeZone:tz,hour:'2-digit',minute:'2-digit',hour12:true})
  effect(()=>{barcode(ref.current,d.invoice,{format:'CODE128',height:84,width:2,margin:0,displayValue:false})},[d.invoice])
  return <article className="receipt">
@@ -77,9 +161,9 @@ function Receipt({sale,copy=false}){
   <h2>{s.name}</h2>
   {s.address&&<div>{s.address}</div>}
   {s.phone&&<div>දුරකථන: {s.phone}</div>}
-  <div>විකුණුම් බිල්පත {copy&&'• COPY'}</div>
+  {d.provisional&&<b>OFFLINE · PENDING SYNC</b>}<div>විකුණුම් බිල්පත {copy&&'• COPY'}</div>
   <div className="bill-row stamp"><span>{printedDate}</span><b>අංකය {d.invoice}</b></div>
-  <div className="customer">පාරිභෝගිකයා: {d.customer||'—'}</div>
+  {d.offlineRef&&<div>{d.offlineRef}</div>}<div className="customer">පාරිභෝගිකයා: {d.customer||'—'}</div>
   <div className="prices headings"><b>සාමාන්‍ය<br/>මිල</b><b>අපේ මිල</b><b>මුදල</b></div>
   {d.items.map(p=><section key={p.id}>
     <b>{p.name||p.si} · {p.unit==='Each'?p.count:p.count.toFixed(3)+' '+p.unit}</b>
@@ -118,11 +202,16 @@ const nav:any[]=[['New Sale',ShoppingCart,'නව විකිණීම'],['Held
 function App(){
 const [info,update]=state<any>({}),[d,data]=state<any>(null),[si,lang]=state(localStorage.lang==='si'),[note,tell]=state(''),timer=useRef<any>(0)
 const notice=m=>{tell(m);clearTimeout(timer.current);timer.current=setTimeout(()=>tell(''),3500)}
-async function refresh(){const t=token;if(!t)return;const v=await api('state',{active:Date.now()-last<10000});if(t===token)data(v);return v}
+async function refresh(){const t=token;if(!t)return;const v=await api('state',{active:Date.now()-last<10000});if(t===token&&v)data(v);return v}
 const lock=()=>{if(token)api('lock').catch(()=>{});token='';data(null);tell('');api('info').then(update).catch(e=>notice(e.message))}
-effect(()=>{lock()},[]);effect(()=>{const active=()=>last=Date.now();window.addEventListener('keydown',active);window.addEventListener('pointerdown',active);const t=setInterval(()=>{if(token){if(d?.minutes&&Date.now()-last>=60000*d.minutes)lock();else refresh().catch(e=>e.message==='Session locked'?lock():notice(e.message))}},8000)
+effect(()=>{lock()
+const resume=()=>{if(token&&!localLogin)refresh().catch(e=>e.message==='Session locked'?lock():notice(e.message))}
+window.addEventListener('online',resume);window.addEventListener('offline',resume)
+return()=>{window.removeEventListener('online',resume);window.removeEventListener('offline',resume)}},[]);effect(()=>{const active=()=>last=Date.now();window.addEventListener('keydown',active);window.addEventListener('pointerdown',active);const t=setInterval(()=>{if(token){if(d?.minutes&&Date.now()-last>=60000*d.minutes)lock();else refresh().catch(e=>e.message==='Session locked'?lock():notice(e.message))}},8000)
 return()=>{clearInterval(t);window.removeEventListener('keydown',active);window.removeEventListener('pointerdown',active)}},[d?.minutes])
-return <>{note&&<div className="toast">{note}</div>}{d?<Workspace {...{d,si,notice,lock,refresh}} toggle={()=>{localStorage.lang=si?'en':'si';lang(!si)}}/>:<Login key={String(info.enrolled)} {...{info,si}} start={async u=>{last=Date.now();await refresh();notice('Welcome, '+u.name)}}/>}</>}
+return <>{note&&<div className="toast">{note}</div>}{d?<Workspace {...{d,si,notice,lock,refresh}} toggle={()=>{localStorage.lang=si?'en':'si';lang(!si)}}/>:<Login key={String(info.enrolled)} {...{info,si}} start={async (u,login)=>{last=Date.now();const v=await refresh()
+if(v?.hosted&&!localLogin)prepare(login,v).catch(()=>notice('Offline sign-in could not be saved on this device.'))
+notice(localLogin?'Offline checkout · sign in again when connected':'Welcome, '+u.name)}}/>}</>}
 function Stocktake({d,table,exportCSV,send,busy,notice}){
 const current=d.countDraft
 const [category,choose]=state(''),[counts,set]=state<any>(current?.counts||{}),[reason,why]=state(''),[q,search]=state('')
@@ -163,9 +252,12 @@ saveDraft({lines:next,discount:0});select(Math.max(0,idx<0?next.length-1:Math.mi
 }
 function edit(p,replace=true){if(p)show(p.unit==='Each'?'Quantity':p.unit==='kg'?'Weight':'Volume',{p,replace,value:'',unit:p.unit==='kg'?'g':p.unit==='L'?'ml':'Each'})}
 function add(p){if(!p)return;search('');highlight(0);input.current?.blur();if(p.unit==='Each')put(p,1);else edit(p,false)}
+function matchesInvoice(e,v){
+ return e.data.invoice===v||e.data.offlineRef===v||'OFF-'+e.id.replaceAll('-','').slice(0,12).toUpperCase()===v
+}
 function code(v){
 buffer.current='';if(scan.current)scan.current.value=''
-const p=active.find(p=>p.barcode===v||p.id===v),e=history.find(e=>e.type==='sale'&&e.data.invoice===v)
+const p=active.find(p=>p.barcode===v||p.id===v),e=history.find(e=>e.type==='sale'&&matchesInvoice(e,v))
 if(p)add(p);else if(e)show('Receipt',{sale:e,copy:true});else notice('Unknown barcode · '+v)
 }
 const pay=()=>cart.length&&show('Payment',{method:'Cash',received:'',cash:'',request:crypto.randomUUID()})
@@ -177,7 +269,7 @@ try{
 await write
 const r=await api(action,b)
 if(action==='sale'||action==='hold'){setDraft({});select(0)}
-if(action==='sale'){if(print)directPrint(r,false);else show('Receipt',{sale:r})}
+if(action==='sale'){if(r.data.provisional)notice('Saved on this device · waiting to sync');if(print)directPrint(r,false);else show('Receipt',{sale:r})}
 else if(action==='resume'){setDraft(r.data);select(0);path(0)}
 else{open(null);notice(action==='hold'?'Sale held':'Saved')}
 await refresh();return true
@@ -203,11 +295,12 @@ const v=String(form[field]||'')
 if(k==='←')return change(field,v.slice(0,-1))
 if(k==='C')return change(field,'')
 if((field==='approval'?/^\d{0,6}$/:/^\d{0,8}(\.\d{0,3})?$/).test(v+k))change(field,v+k)}
+const [mode,setMode]=state(localStorage.printMethod||'system')
 const [printJob,queuePrint]=state<any>(null)
-function directPrint(sale,copy=true){
+function directPrint(sale,copy=true,system=false){
  if(printJob)return
  open(null)
- queuePrint({sale,copy})
+ queuePrint({sale,copy,system})
 }
 effect(()=>{
  if(!printJob)return
@@ -216,7 +309,11 @@ effect(()=>{
   await document.fonts.ready
   await Promise.all(Array.from(document.querySelectorAll<HTMLImageElement>('.print-job img')).map(i=>i.decode().catch(()=>{})))
   if(stopped)return
-  try{window.print()}finally{queuePrint(null)}
+  try{
+   if(mode==='usb'&&!printJob.system)await printUsb(document.querySelector('.print-job .receipt')!)
+   else window.print()
+  }catch(e){show('Print error',{...printJob,reason:e.message||'Printer unavailable'})}
+  finally{queuePrint(null)}
  }
  const id=requestAnimationFrame(()=>void printNow())
  return()=>{stopped=true;cancelAnimationFrame(id)}
@@ -241,7 +338,7 @@ if(k==='F3'){prevent();path(0);show('Customer');return}
 if(k==='F8'){prevent();path(1);return}
 if(k==='F12'){prevent();path(0);return}
 if(page===2&&k==='Enter'){
- const bill=saleList.find(e=>e.data.invoice===q.trim())
+ const bill=saleList.find(e=>matchesInvoice(e,q.trim()))
  if(bill){prevent();show('Receipt',{sale:bill,copy:true})}
 }
 if(page!==0)return
@@ -268,30 +365,71 @@ const exportCSV=(rows)=>save(new Blob(['\ufeff'+rows.map(row=>row.map(v=>'"'+Str
 const table=(headers,rows)=><div className="table"><table><thead><tr>{headers.map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{rows.map((row,i)=><tr key={i}>{row.map((c,j)=><td key={j}>{c}</td>)}</tr>)}</tbody></table>{!rows.length&&<p>No records yet</p>}</div>
 const returns=e=>Object.fromEntries(e.data.items.map(p=>[p.id,Math.round(1000*(p.count-sumReturned(e,p)))/1000]))
 function sumReturned(e,p){return history.filter(r=>r.data.original===e.id).reduce((n,r)=>n+(r.data.items.find(i=>i.id===p.id)?.count||0),0)}
-const salesTable=arr=>table(['Invoice','Date','Cashier','Method','Total',''],arr.map(e=>[e.data.invoice,date(e.time),e.name,e.data.method,rs(e.data.total),<div className="row"><button onClick={()=>show('Receipt',{sale:e,copy:true})}>Receipt</button><button onClick={()=>directPrint(e)}>Print</button>{Object.values(returns(e)).every(n=>n===0)?'Returned':e.register!==d.reg?'Original register only':<button onClick={()=>show('Refund',{id:e.id,counts:returns(e),request:crypto.randomUUID()})}>Refund</button>}</div>]))
+const salesTable=arr=>table(['Invoice','Date','Cashier','Method','Total',''],arr.map(e=>[e.data.invoice,date(e.time),e.name,e.data.method,rs(e.data.total),<div className="row"><button onClick={()=>show('Receipt',{sale:e,copy:true})}>Receipt</button><button onClick={()=>directPrint(e)}>Print</button>{Object.values(returns(e)).every(n=>n===0)?'Returned':e.data.provisional?'Pending sync':e.register!==d.reg?'Original register only':<button onClick={()=>show('Refund',{id:e.id,counts:returns(e),request:crypto.randomUUID()})}>Refund</button>}</div>]))
 const low=products.filter(p=>p.qty<=p.min)
 const person=(type)=>show(type,{name:'',phone:''})
 const reportRows=d.staff?.map(u=>{const list=bills.filter(e=>e.actor===u.id),n=list.filter(e=>e.type==='sale').length;return [u.name,n,net(v=>v.total,list),net(v=>v.cash,list),net(v=>v.total-v.cash-(v.credit||0),list),net(v=>v.discount,list),list.length-n,n?round(net(v=>v.total,list)/n):0]})
 const nBills=bills.filter(e=>e.type==='sale').length
 const details=[['Credit issued (net)',rs(net(v=>v.credit||0))],['Invoices',nBills],['Average bill',rs(nBills?sales/nBills:0)],['Cash',rs(net(v=>v.cash))],['Card',rs(net(v=>['Split','Card'].includes(v.method)?v.total-v.cash:0))],['Bank / QR',rs(net(v=>['Bank transfer','Bank Transfer','QR'].includes(v.method)?v.total:0))],['Discounts',rs(net(v=>v.discount))],['Returns',rs(sum(bills.filter(e=>e.type==='refund'),e=>e.data.total))],['Expenses',rs(expenses)]]
 const headers=['Staff','Bills','Net sales','Cash','Other','Discounts','Refunds','Average']
-return <div className="app"><nav><ShoppingBasket color="#c4f479"/>{nav.map(([name,Icon],i)=>(admin||i<5)&&<button key={name} title={navName(i)} aria-label={navName(i)} className={page===i?'on':''} onClick={()=>path(i)}><Icon/></button>)}<div style={{flex:1}}/><button title="Shortcuts" onClick={()=>show('Shortcuts')}><Keyboard/></button><button title="Lock F6" onClick={lock}><LockKeyhole/></button></nav>
-<div className="workspace"><header><h2>{page===0?t('Create Transaction','නව විකිණීම'):navName(page)}</h2><Status info={d}/><button onClick={toggle}><Languages/>{si?'EN':'සිං'}</button><button onClick={lock}>{me.name}<LockKeyhole/></button></header>
+return <div className="app"><nav><ShoppingBasket className="mark"/>{nav.map(([name,Icon],i)=>(admin||i<5)&&<button key={name} title={navName(i)} aria-label={navName(i)} className={page===i?'on':''} onClick={()=>path(i)}><Icon/></button>)}<div style={{flex:1}}/><button title="Shortcuts" onClick={()=>show('Shortcuts')}><Keyboard/></button><button title="Lock F6" onClick={lock}><LockKeyhole/></button></nav>
+<div className="workspace"><header><b className="identity">{d.settings.name}</b><h2>{page===0?t('Create Transaction','නව විකිණීම'):navName(page)}</h2><Status info={d}/><button aria-label="Printer settings" title="Printer settings" onClick={()=>show('Printer')}><Printer/></button><button onClick={toggle}><Languages/>{si?'EN':'සිං'}</button><button onClick={lock}>{me.name}<LockKeyhole/></button></header>
+{(d.offline||d.localCount>0)&&<div className="offline-note"><Cloud/>{d.localCount||0} sales on this device · {d.localError||(localLogin?'Sign in online with the same account to sync':d.offline?'Offline · sales saved here until reconnection':'Waiting to sync')}
+{localLogin?<button onClick={lock}>Sign in</button>:<button onClick={()=>refresh().catch(e=>notice(e.message))}>Retry sync</button>}</div>}
 {page===0?<div className="sale"><section className="catalog"><div className="row"><label className="search"><Search/><input inputMode="none" ref={input} value={q} placeholder={t('Search products… (F2)','භාණ්ඩ සොයන්න')} onChange={e=>{search(e.target.value);highlight(0);category('')}}/></label><label className="search"><ScanLine/><input inputMode="none" placeholder="Barcode or SKU" ref={scan}/></label><button className="green" onClick={()=>code(scan.current.value)}>Add</button><button onClick={()=>path(1)}><PauseCircle/>{navName(1)}</button></div>
 <div className="row scroll">{['',...new Set<string>(active.map(p=>p.category))].map(c=><button className={c===cat?'chosen':''} key={c} onClick={()=>{category(c);search('');highlight(0)}}>{label(c)||t('All products','සියලු භාණ්ඩ')}{c===cat&&<b>{visible.length}</b>}</button>)}</div>
-<div className="cards">{visible.map((p,i)=><button key={p.id} className={'product '+(q&&i===index?'chosen':'')} onClick={()=>add(p)}><div className="image">{p.image?<img src={p.image}/>:<ShoppingBasket size={52}/>}<small className={p.qty<=p.min?'low':''}>{p.qty} {t('in stock','තොගයේ')}</small></div><strong>{si?p.si:p.name}</strong><span>{si?p.name:p.si}</span><b>{rs(p.price)} / {p.unit}</b><div><Plus/>{t('Add to cart','එකතු කරන්න')}</div></button>)}</div>{!visible.length&&<p>{products.length?'No matching products':'Add products in Inventory to start selling.'}</p>}</section>
+<div className="cards">{visible.map((p,i)=><button key={p.id} className={'product '+(q&&i===index?'chosen':'')} onClick={()=>add(p)}><div className="image">{p.image?<img src={p.image} onError={e=>{if(!e.currentTarget.src.endsWith('/icon.svg'))e.currentTarget.src='/icon.svg'}}/>:<ShoppingBasket size={52}/>}<small className={p.qty<=p.min?'low':''}>{p.qty} {t('in stock','තොගයේ')}</small></div><strong>{si?p.si:p.name}</strong><span>{si?p.name:p.si}</span><b>{rs(p.price)} / {p.unit}</b><div><Plus/>{t('Add to cart','එකතු කරන්න')}</div></button>)}</div>{!visible.length&&<p>{products.length?'No matching products':'Add products in Inventory to start selling.'}</p>}</section>
 <section className="cart"><div className="row"><h3>{t('Transaction details','බිල්පත')}</h3><b>{cart.length}</b><button disabled={!cart.length} onClick={hold}><PauseCircle/>{t('Hold','රඳවන්න')}</button></div><button onClick={()=>show('Customer')}><UserPlus/>{draft.customer||t('Add customer','පාරිභෝගිකයා')}<ChevronRight/></button>
 <div className="items">{!cart.length?<center><ShoppingBag size={32}/><h4>{t('Your sale is empty','භාණ්ඩ නැත')}</h4>{t('Scan a barcode or tap any item to ring up a sale','බාර්කෝඩය කියවන්න හෝ භාණ්ඩයක් තෝරන්න')}</center>:cart.map((p,i)=><section key={p.id} onClick={()=>select(i)} className={i===selected?'chosen':''}><div className="spread">{si?p.si:p.name}<strong>{rs(round(p.price*p.count))}</strong></div><div className="row"><button onClick={()=>put(p,Math.max(0,p.count-1),true)}><Minus/></button><button onClick={()=>edit(p)}>{p.count} {p.unit}</button><button onClick={()=>put(p,1)}><Plus/></button><button onClick={e=>{e.stopPropagation();put(p,0,true)}}><Trash2/></button></div></section>)}</div>
 <section><div className="spread">{t('Subtotal','උප එකතුව')}<span>{rs(subtotal)}</span></div><button disabled={!cart.length} onClick={()=>show('Discount',{value:''})}>{t('Discount','වට්ටම')} {rs(draft.discount||0)}</button><h3 className="spread">{t('Total','එකතුව')}<span>{rs(total)}</span></h3></section><button disabled={!total} className="primary" onClick={pay}>{t('Review & pay','ගෙවන්න')} · F9 <ArrowRight/></button></section></div>:
-<div className="panel">
+<div className={"panel view-"+page}>
 {page===1&&table(['Cashier','Held at','Items','Customer',''],d.held.map(h=>[h.name,date(h.time),h.data.lines.length,h.data.customer,<div className="row">{me.id===h.actor&&<button onClick={async()=>{if(cart.length&&!await hold())return;send('resume',{id:h.id})}}>Resume</button>}{admin&&<button onClick={()=>show('Transfer',{id:h.id})}>Transfer</button>}</div>]))}
-{page===2&&<>{admin&&<button onClick={()=>exportCSV([['Invoice','Time','Type','Cashier','Method','Amount'],...history.filter(e=>['sale','refund'].includes(e.type)).map(e=>[e.data.invoice,date(e.time),e.type,e.name,e.data.method,e.data.total])])}>Export all sales</button>}<input autoFocus inputMode="none" placeholder="Invoice, customer or cashier" value={q} onChange={e=>search(e.target.value)}/>{salesTable(saleList.filter(e=>[e.name,e.data.customer,e.data.invoice,day(e.time),e.data.method,...e.data.items.flatMap(p=>[p.name,p.si])].join(' ').toLowerCase().includes(q.toLowerCase())).reverse())}</>}
+{page===2&&<>{admin&&<button onClick={()=>exportCSV([['Invoice','Time','Type','Cashier','Method','Amount'],...history.filter(e=>['sale','refund'].includes(e.type)).map(e=>[e.data.invoice,date(e.time),e.type,e.name,e.data.method,e.data.total])])}>Export all sales</button>}<input autoFocus inputMode="none" placeholder="Invoice, customer or cashier" value={q} onChange={e=>search(e.target.value)}/>{salesTable(saleList.filter(e=>matchesInvoice(e,q.trim().toUpperCase())||[e.name,e.data.customer,e.data.invoice,e.data.offlineRef,day(e.time),e.data.method,...e.data.items.flatMap(p=>[p.name,p.si])].join(' ').toLowerCase().includes(q.toLowerCase())).reverse())}</>}
 {(page===3||page===7)&&<><button className="green" onClick={()=>person(page===3?'Customer details':'Supplier')}><Plus/>Add {page===3?'customer':'supplier'}</button>{table(page===3?['Name','Phone',admin?'Credit balance':'Credit on my sales']:['Name','Phone'],(page===3?d.customers:d.suppliers).map(p=>page===3?[p.name,p.phone,rs(net(v=>v.credit||0,history.filter(e=>['sale','refund'].includes(e.type)&&e.data.customerId===p.id)))]:[p.name,p.phone]))}</>}
 {page===7&&<><h3>Goods received</h3>{table(['GRN','Supplier','Reference','Item','Batch','Expiry','Qty','Cost','Paid','Due'],history.filter(e=>e.type==='purchase').reverse().map(e=>[e.id.slice(0,8),e.data.supplier,e.data.reason,e.data.name,e.data.batch,e.data.expiry,e.data.delta,rs(e.data.total),rs(e.data.paid),rs(e.data.balance)]))}</>}
 {page===4&&<>{opened&&<div className="row">Sales since opening · {rs(net(v=>v.total,history.slice(history.indexOf(shift)+1).filter(e=>e.actor===me.id&&e.register===d.reg&&['sale','refund'].includes(e.type))))}{admin&&<><button onClick={()=>show('Deposit')}>Deposit</button><button onClick={()=>show('Withdraw')}>Withdraw</button></>}</div>}<button className="green" onClick={()=>show(opened?'Close shift':'Open shift')}>{opened?'Close shift':'Open shift'}</button>{table(['Cashier','Register','Time','Shift','Cash','Expected','Variance'],history.filter(e=>['open','close'].includes(e.type)).reverse().map(e=>[e.name,e.register,date(e.time),e.type,rs(e.data.amount),e.type==='close'?rs(e.data.expected):'—',e.type==='close'?rs(e.data.amount-e.data.expected):'—']))}</>}
-{(page===5||page===9)&&<><div className="spread"><button className="primary" onClick={()=>path(0)}><ShoppingCart/>{navName(0)}<ArrowRight/></button>{range}</div>
+{page===5&&<div className="overview">
+ <div className="side">
+  <div className="spread"><h3>Register</h3><button onClick={()=>path(13)}><Settings/>Settings</button></div>
+  <div className="station"><Monitor/><div><b>{d.settings.name}</b><small>{d.reg} · {me.name}</small></div></div>
+  <div className="spread"><b>Inventory coverage</b><strong>{products.length?Math.round(100*(products.length-low.length)/products.length):0}%</strong></div>
+  <div className="ticks">{Array.from({length:48},(_,i)=><i key={i} style={{background:products.length?i<48*(1-low.length/products.length)?'#0bb28c':'#edac44':'#ddd'}}/>)}</div>
+  <div className="spread"><small>{products.length-low.length} in stock</small><small>{low.length} low or empty</small></div>
+  <div className="mini">{[['Products',products.length,6],['Customers',d.customers.length,3],['Held',d.held.length,1]].map(([key,n,target])=><button key={key} onClick={()=>path(target)}><strong>{n}</strong>{key}</button>)}</div>
+  <div className="spread"><h3>Quick actions</h3></div>
+  {nav.slice(6,12).map(([title,Icon],i)=><button className="jump" key={title} onClick={()=>path(i+6)}><Icon/>{navName(i+6)}<ChevronRight/></button>)}
+  <button className="jump" onClick={()=>path(14)}><ScanLine/>{navName(14)}<ChevronRight/></button>
+  <button className="jump" onClick={()=>show('Printer')}><Printer/>Printer setup<ChevronRight/></button>
+  <div className="connection"><Cloud/><div><b>{d.offline?'Working offline':d.localCount?'Sales waiting':'Register connected'}</b><small>{d.localCount||0} pending on this device</small></div></div>
+ </div>
+ <div className="overview-main">
+  <div className="spread overview-head"><button className="primary" onClick={()=>path(0)}><Plus/>{navName(0)}</button>{range}</div>
+  <div className="kpis">{[
+   [Wallet,t('Sales','විකුණුම්'),rs(sales),nBills+' invoices',2],
+   [ChartColumn,'Net profit',rs(gross-expenses),rs(expenses)+' expenses',9],
+   [Package,'Stock value',rs(sum(products,p=>p.cost*p.qty)),low.length+' low stock',6]
+  ].map(([Icon,title,value,detail,target])=><button key={title} onClick={()=>path(target)}>
+   <div className="row"><Icon/>{title}<ChevronRight/></div><strong>{value}</strong><small>{detail}</small>
+  </button>)}</div>
+  <div className="widget"><div className="spread"><h3>Recent sales</h3><button onClick={()=>path(2)}>View all<ArrowRight/></button></div>
+   {salesTable(bills.filter(e=>e.type==='sale').slice(-5).reverse())}
+  </div>
+  <div className="widget"><div className="spread"><h3>Stock tracker <small>{active.length}</small></h3>
+   <label className="search"><Search/><input placeholder="Find a product" value={q} onChange={e=>search(e.target.value)}/></label><button onClick={()=>path(6)}>Inventory<ArrowRight/></button>
+  </div>
+  <div className="stock-list">{active.filter(match).sort((a,b)=>Number(b.qty<=b.min)-Number(a.qty<=a.min)).slice(0,8).map(p=>
+   <button key={p.id} onClick={()=>show('Product',p)}>{p.image?<img src={p.image} onError={e=>{if(!e.currentTarget.src.endsWith('/icon.svg'))e.currentTarget.src='/icon.svg'}}/>:<Package/>}
+    <div><b>{p.name}</b><small>{p.category} · {p.barcode}</small></div>
+    <span className={p.qty<=p.min?'tag warn':'tag'}>{p.qty<=p.min?'Low stock':'In stock'}</span>
+    <span>{p.qty} {p.unit}</span><b>{rs(p.price)}</b><ChevronRight/>
+   </button>)}
+   {!active.filter(match).length&&<p>No matching products</p>}
+  </div></div>
+ </div>
+</div>}
+{page===9&&<><div className="spread"><button className="primary" onClick={()=>path(0)}><ShoppingCart/>{navName(0)}<ArrowRight/></button>{range}</div>
 <div className="stats">{[[t('Sales','විකුණුම්'),rs(sales)],['Gross profit',rs(gross)],['Net profit',rs(gross-expenses)],['Stock value',rs(sum(products,p=>p.cost*p.qty))],['Low stock',low.length],['Pending sync',d.pending],...details].map(([k,v])=><section key={k}>{label(k)}<h2>{v}</h2></section>)}</div>
-{page===5?<><div className="row">{nav.slice(6).map(([label,Icon],i)=><button key={label} onClick={()=>path(i+6)}><Icon/>{navName(i+6)}</button>)}</div>{!!low.length&&<button onClick={()=>path(6)}>Check stock · {low.slice(0,6).map(p=>p.name+' ('+p.qty+')').join(', ')}</button>}<h3>Recent sales</h3>{salesTable(bills.filter(e=>e.type==='sale').slice(-10).reverse())}</>:<><div className="spread"><h3>Cashier performance</h3><button onClick={()=>exportCSV([headers,...reportRows])}>Export CSV</button></div>{table(headers,reportRows)}
+<><div className="spread"><h3>Cashier performance</h3><button onClick={()=>exportCSV([headers,...reportRows])}>Export CSV</button></div>{table(headers,reportRows)}
 <h3>Products sold</h3>{table(['Product','Quantity','Before bill discounts','Cost'],products.map(p=>{const line=v=>v.items.find(l=>l.id===p.id);return [p.name,net(v=>line(v)?.count||0),rs(net(v=>line(v)?.sum||0)),rs(net(v=>(line(v)?.count||0)*(line(v)?.cost||0)))]}).filter(r=>r[1]))}
 <h3>Categories</h3>{table(['Category','Before bill discounts','Cost'],[...new Set(bills.flatMap(e=>e.data.items.map(p=>p.category)))].map(c=>[c,rs(net(v=>sum(v.items.filter(p=>p.category===c),p=>p.sum))),rs(net(v=>sum(v.items.filter(p=>p.category===c),p=>p.cost*p.count)))]))}
 <h3>Payment totals</h3>{table(['Method','Amount'],paymentMethods.map(m=>[m,rs(net(v=>{
@@ -299,7 +437,7 @@ return <div className="app"><nav><ShoppingBasket color="#c4f479"/>{nav.map(([nam
  if(m==='Credit')return v.credit||0
  if(m==='Card'&&v.method==='Split')return v.total-v.cash
  return (v.method==='Bank transfer'?'Bank Transfer':v.method)===m?v.total:0
-}))]))}</>}</>}
+}))]))}</></>}
 {page===6&&<><div className="row"><input placeholder="Find a product" value={q} onChange={e=>search(e.target.value)}/><button className="green" onClick={()=>show('Product',{unit:'Each',qty:0,min:5})}><Plus/>New product</button><button onClick={()=>path(14)}>Physical stock count</button></div>{table(['Product','Category','Code','Stock','Cost','Price','Actions'],products.filter(match).map(p=>[<button onClick={()=>show('Product',p)}>{p.name}{p.disabled?' (inactive)':''}</button>,p.category,p.barcode,<b style={{color:p.qty<=p.min?'#bc4800':''}}>{p.qty} {p.unit}</b>,rs(p.cost),rs(p.price),<div className="row">{['Purchase','Count','Adjust'].map(a=><button key={a} onClick={()=>show(a,{id:p.id,cost:p.cost,name:p.name,qty:p.qty})}>{a}</button>)}</div>]))}
 <h3>Stock movements</h3>{table(['Time','Type','Product','Change','Reference','By'],history.filter(e=>['purchase','count','adjust'].includes(e.type)).reverse().map(e=>[date(e.time),e.type,e.data.name,e.data.delta,[e.data.supplier,e.data.reason].join(' '),e.name]))}</>}
 {page===8&&<><button className="green" onClick={()=>show('Expense')}>Record expense</button>{table(['Date','Expense','Amount'],history.filter(e=>e.type==='expense').map(e=>[date(e.time),e.data.name,rs(e.data.amount)]))}</>}
@@ -308,11 +446,30 @@ return <div className="app"><nav><ShoppingBasket color="#c4f479"/>{nav.map(([nam
 {table(['Pending event','Type'],d.queue.map(r=>[r.id,history.find(e=>e.id===r.id)?.type]))}</>}
 {page===12&&table(['Date','Register','Actor','Action','Record','Approval'],[...history].reverse().map(e=>[date(e.time),e.register,e.name,e.type,e.data.invoice||e.data.name||e.id,e.data.approved]))}
 {page===14&&admin&&<Stocktake key={d.countDraft?.id||'new'} {...{d,table,exportCSV,send,busy,notice}}/>}
-{page===13&&<><h3>{d.settings.name}</h3><p>{d.settings.address} · {d.settings.phone}</p><button onClick={()=>show('Settings',d.settings)}>Edit store, receipt & lock screen</button><p>Printer · 80 mm thermal · Select printer in system print dialog</p></>}
+{page===13&&<><h3>{d.settings.name}</h3><p>{d.settings.address} · {d.settings.phone}</p><button onClick={()=>show('Settings',d.settings)}>Edit store, receipt & lock screen</button><button onClick={()=>show('Printer')}><Printer/>Printer settings & test print</button>
+<h3>Offline checkout</h3><p>Sign in online on a trusted device before your shift. The last successful login unlocks a limited checkout for 12 hours. Reconnect and sign in with the same account to sync. Keep browser data until every pending sale has cleared.</p></>}
 </div>}</div>
 {printJob&&<div className="print-job"><Receipt {...printJob}/></div>}
 {modal&&!printJob&&<div className="shade"><div className="dialog" role="dialog"><div className="spread"><h2>{label(modal)}</h2><button aria-label="Close" onClick={()=>open(null)}><X/></button></div>
-{modal==='Receipt'?<><Receipt {...form}/><button className="primary" onClick={()=>directPrint(form.sale,form.copy??false)}><Printer/>{t('Print receipt','බිල්පත මුද්‍රණය කරන්න')}</button><button onClick={()=>path(0)}>{t('Back to sale','විකිණීමට ආපසු')}</button></>:modal==='Customer'?<><button onClick={()=>{saveDraft({customer:'',customerId:''});open(null)}}>Walk-in customer</button>{d.customers.map((c,i)=><button key={i} onClick={()=>{saveDraft({customer:c.name,customerId:c.id});open(null)}}>{c.name} · {c.phone}</button>)}<button onClick={()=>person('Customer details')}>New customer</button></>:modal==='Shortcuts'?table(['Key','Action'],[['F2','Search'],['F3','Customer'],['F4 / F5','Quantity / weight'],['F6','Lock'],['F7 / F8','Hold / retrieve'],['F9 / F10','Payment / print'],['F11 / F12','Fullscreen / POS'],['Ctrl + P','Last receipt'],['+ / − / Delete','Edit selected line'],['Esc','Back']]):
+{modal==='Printer'?<>
+ <div className="printer-card"><Printer/><div><b>Xprinter · Thermal receipt</b><p>Windows USB or Android USB OTG</p></div></div>
+ <label>Print method<select value={mode} onChange={e=>{localStorage.printMethod=e.target.value;setMode(e.target.value)}}>
+  <option value="system">System printer</option><option value="usb">Direct USB · ESC/POS</option>
+ </select></label>
+ {mode==='usb'?<>
+ <p>Use Chrome with an OTG cable. Select your ESC/POS printer and allow USB access. If another driver owns the port, use System printer.</p>
+ <select aria-label="Paper width" defaultValue={localStorage.paperDots||'576'} onChange={e=>localStorage.paperDots=e.target.value}><option value="576">80 mm · 576 dots</option><option value="384">58 mm · 384 dots</option></select>
+ <button onClick={async()=>{try{notice('Selected '+await choosePrinter())}catch(e){notice(e.message)}}}>Connect USB printer</button>
+ </>:<p>On Windows, select your installed Xprinter driver and 80 mm paper in the print dialog. Disable headers and footers. Android requires a compatible print service or direct USB.</p>}
+ <button className="primary" onClick={()=>directPrint({time:Date.now(),name:me.name,data:{invoice:'TEST-001',store:d.settings,customer:'PRINT TEST · NO SALE',method:'Cash',items:[{id:'test',name:'Xprinter test',count:1,unit:'Each',price:0,sum:0}],total:0,received:0,cash:0}},false)}><Printer/>Print test slip</button>
+ <button onClick={reprint} disabled={!saleList.length}>Reprint last sale</button>
+</>:modal==='Print error'?<>
+ <p role="alert">{form.reason}</p><b>Invoice {form.sale.data.invoice}</b>
+ <p>Check the paper before retrying. Reprinting does not create a new sale.</p>
+ <button className="primary" onClick={()=>directPrint(form.sale,form.copy,true)}>Use system printer</button>
+ <button onClick={()=>show('Printer')}>Printer settings</button>
+</>:
+modal==='Receipt'?<><Receipt {...form}/><button className="primary" onClick={()=>directPrint(form.sale,form.copy??false)}><Printer/>{t('Print receipt','බිල්පත මුද්‍රණය කරන්න')}</button><button onClick={()=>path(0)}>{t('Back to sale','විකිණීමට ආපසු')}</button></>:modal==='Customer'?<><button onClick={()=>{saveDraft({customer:'',customerId:''});open(null)}}>Walk-in customer</button>{d.customers.map((c,i)=><button key={i} onClick={()=>{saveDraft({customer:c.name,customerId:c.id});open(null)}}>{c.name} · {c.phone}</button>)}<button onClick={()=>person('Customer details')}>New customer</button></>:modal==='Shortcuts'?table(['Key','Action'],[['F2','Search'],['F3','Customer'],['F4 / F5','Quantity / weight'],['F6','Lock'],['F7 / F8','Hold / retrieve'],['F9 / F10','Payment / print'],['F11 / F12','Fullscreen / POS'],['Ctrl + P','Last receipt'],['+ / − / Delete','Edit selected line'],['Esc','Back']]):
 modal==='Payment'?<>
 <h2 className="spread">{t('Total','එකතුව')}<span>{rs(total)}</span></h2>
 <div className="row payment-methods">{paymentMethods.map(m=><button className={form.method===m?'green':''} key={m} onClick={()=>set({...form,method:m,confirm:false,focus:'received',received:'',cash:''})}>{label(m)}</button>)}</div>

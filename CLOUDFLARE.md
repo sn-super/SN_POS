@@ -1,6 +1,6 @@
 # Host SN Super Mart POS on Cloudflare
 
-This runs one shared online register, REG-01. Workers serves the UI and API. A SQLite-backed Durable Object keeps the event log, drafts, inventory and staff across restarts. The shop computer can be turned off. Sales need internet access. Use separate staff accounts because drafts are shared per staff member. Sessions expire on Worker restarts.
+This runs one shared online register, REG-01. Workers serves the UI and API. A SQLite-backed Durable Object keeps the event log, drafts, inventory and staff across restarts. The shop computer can be turned off. Sign in online before a shift to prepare offline checkout. Use separate staff accounts because drafts are shared per staff member. Sessions expire on Worker restarts.
 
 ## Deploy from GitHub
 
@@ -24,3 +24,17 @@ This runs one shared online register, REG-01. Workers serves the UI and API. A S
 - Preserve the Worker, Durable Object namespace and object name across deployments. Use Cloudflare's SQLite point-in-time recovery within your plan's retention period. The admin JSON export contains sensitive records. Store it privately. It is not a SQLite file and there is no automatic JSON importer.
 - Test with realistic volumes. The app replays event history into memory on cold start. Large histories and images may hit Worker limits. The API limits requests to 1.8 MB.
 - For a local test use Node 24, run `npm install` and `npm run build`, then set the three test secrets in a private `.dev.vars` file and run `npx wrangler dev --local`. Local state stays in `.wrangler`. Run `npx wrangler deploy --dry-run` to check packaging without uploading.
+
+## Offline checkout on trusted devices
+
+Open the production HTTPS site in a normal browser profile and sign in online on each device before a shift. Wait for the catalog to load. A local encrypted snapshot of the available products, register settings and customer names allows the most recent successful login on that device to unlock cashier checkout for 12 hours. Use the same sign-in method. Keep the device protected and use separate profiles for different staff. Staff revocations and price changes cannot reach a disconnected device.
+
+Completed offline sales are stored in this browser's IndexedDB. Pending transactions include receipt and customer information on the device. Never clear browser data, use private browsing, or reset the device with outstanding transactions. An open cart is not a completed offline sale. Hold, refund, remote approval and management operations require a connection. Confirm any electronic payment independently.
+
+A pending receipt has an OFF- reference. With an active online session the POS retries when the connection returns. After an offline unlock or a session timeout, sign in again online as the original cashier. Wait for the pending count to clear before changing devices or closing a shift. Find the final invoice in sales by its OFF- reference. Cloud reporting uses the server posting time. If prices or permissions changed, check the pending message and reconcile before re-entering any sale.
+
+## Xprinter
+
+Use the printer icon and print a test slip. On Windows select System printer and the installed Xprinter driver. Choose the printer's roll size and disable browser headers and footers. On Android use Chrome with a USB OTG cable and a compatible ESC/POS bulk USB printer. Choose Direct USB, select the width and connect the printer. Grant access only to the correct printer. If Android or another driver owns the port, use a compatible system print service. A partial USB print may require a reprint. Do not repeat checkout.
+
+For browser integration testing run a fresh isolated local Worker with test-only .dev.vars using `npx wrangler dev --local --port 8790 --persist-to .wrangler/offline-tests` after building. Run `node --env-file=.dev.vars offline-test.cjs` in another terminal. This creates test sales in that local database.
