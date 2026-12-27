@@ -57,9 +57,50 @@ return <main className="login"><section className="photo"><img src={info.backgro
 {msg&&<aside role="alert">{msg}</aside>}<button className="primary" disabled={busy} onClick={()=>{if(pin&&digits.length<6)message('Enter all six digits.')}}>{busy?'Please wait…':reset==='reset'?'Send reset link':reset?'Save password':'Sign in'}<ArrowRight/></button>
 </form><footer><LockKeyhole size={15}/>Authorized staff only</footer></section></main>}
 function Receipt({sale,copy=false}){
-const d=sale.data,s=d.store,ref=useRef(null)
-effect(()=>{barcode(ref.current,d.invoice,{height:48,width:2,margin:6,fontSize:16})},[d.invoice])
-return <article className="receipt">{s.logo?<img src={s.logo}/>:<ShoppingCart size={30}/>}<h2>{s.name}</h2>{s.address}<br/>දුරකථන: {s.phone}<br/>{s.email}<br/>විකුණුම් බිල්පත {copy&&'• COPY'}<hr/><div>{date(sale.time)}<b>{d.invoice}</b></div><div>පාරිභෝගිකයා: {d.customer||'—'}</div><hr/><div>සාමාන්‍ය මිල<span>අපේ මිල</span>මුදල</div><hr/>{d.items.map(p=><section key={p.id}><b>{p.si} × {p.unit==='Each'?p.count:p.count.toFixed(3)+' '+p.unit}</b><div>{fmt(p.mrp)}<span>{fmt(p.price)}</span>{fmt(p.sum)}</div></section>)}<hr/><div>උප එකතුව<span>{fmt(d.subtotal)}</span></div>{!!d.discount&&<div>වට්ටම<span>{fmt(d.discount)}</span></div>}<div><b>එකතුව</b><b>Rs. {fmt(d.total)}</b></div>{d.savings>0&&<h3>ඔබට ලැබුණු ලාභය<br/>Rs. {fmt(d.savings)}</h3>}{d.method==='Credit'?<><div>ගෙවූ මුදල<span>{rs(d.cash)}</span></div><div><b>ණය ශේෂය</b><b>{rs(d.credit)}</b></div></>:<><div>{d.method==='Cash'?'මුදල්':d.method}<span>{fmt(d.received+d.total-d.cash)}</span></div>{d.method==='Split'&&<div>Cash / Card <span>{fmt(d.cash)} / {fmt(d.total-d.cash)}</span></div>}<div>ඉතිරි මුදල<span>{fmt(d.change)}</span></div></>}<div>අයිතම ගණන<span>{d.items.length}</span></div><hr/><div>අයකැමි: {sale.name}</div><svg ref={ref}/><br/>අප සමඟ ගනුදෙනු කළාට ස්තුතියි!<br/>{s.footer}</article>}
+ const d=sale.data,s=d.store,ref=useRef(null)
+ const stamp=new Date(sale.time)
+ const printedDate=stamp.toLocaleDateString('en-US',{timeZone:tz,month:'short',day:'numeric',year:'numeric'})+', '+stamp.toLocaleTimeString('en-US',{timeZone:tz,hour:'2-digit',minute:'2-digit',hour12:true})
+ effect(()=>{barcode(ref.current,d.invoice,{format:'CODE128',height:84,width:2,margin:0,displayValue:false})},[d.invoice])
+ return <article className="receipt">
+  <div className="shop-mark">{s.logo?<img src={s.logo}/>:<svg width="44" height="45" viewBox="0 0 44 45" aria-hidden="true">
+      <rect width="44" height="45" fill="#fafafa"/>
+      <g fill="none" stroke="#161616" strokeWidth="1.8" strokeLinejoin="round">
+        <path d="M5 10h5l5 18h17M12 14h23l-3 10H14M13 19h20M17 14l2 10m4-10v10m6-10-2 10"/>
+      </g><circle cx="17" cy="33" r="2.3"/><circle cx="29" cy="33" r="2.3"/>
+    </svg>}</div>
+  <h2>{s.name}</h2>
+  {s.address&&<div>{s.address}</div>}
+  {s.phone&&<div>දුරකථන: {s.phone}</div>}
+  <div>විකුණුම් බිල්පත {copy&&'• COPY'}</div>
+  <div className="bill-row stamp"><span>{printedDate}</span><b>අංකය {d.invoice}</b></div>
+  <div className="customer">පාරිභෝගිකයා: {d.customer||'—'}</div>
+  <div className="prices headings"><b>සාමාන්‍ය<br/>මිල</b><b>අපේ මිල</b><b>මුදල</b></div>
+  {d.items.map(p=><section key={p.id}>
+    <b>{p.name||p.si} · {p.unit==='Each'?p.count:p.count.toFixed(3)+' '+p.unit}</b>
+    <div className="prices"><span>{p.mrp>p.price?fmt(p.mrp):'—'}</span><span>{fmt(p.price)}</span><span>{fmt(p.sum)}</span></div>
+  </section>)}
+  <div className="summary">
+    {d.discount>0&&<><div className="bill-row">උප එකතුව<span>{fmt(d.subtotal)}</span></div><div className="bill-row">වට්ටම<span>−{fmt(d.discount)}</span></div></>}
+    <div className="bill-row grand"><b>එකතුව</b><b>LKR {fmt(d.total)}</b></div>
+    {d.savings>0&&<h3>ඔබට ලැබුණු ලාභය<strong>LKR {fmt(d.savings)}</strong></h3>}
+    {d.method==='Credit'?<>
+      <div className="bill-row">ගෙවූ මුදල<span>{fmt(d.cash)}</span></div>
+      <div className="bill-row"><b>ණය ශේෂය</b><b>{fmt(d.credit)}</b></div>
+    </>:<>
+      <div className="bill-row">{d.method==='Cash'?'මුදල්':d.method}<span>{fmt(d.received+d.total-d.cash)}</span></div>
+      {d.method==='Split'&&<div className="bill-row">Cash / Card<span>{fmt(d.cash)} / {fmt(d.total-d.cash)}</span></div>}
+      {d.change>0&&<div className="bill-row">ඉතිරි මුදල<span>{fmt(d.change)}</span></div>}
+    </>}
+    <div className="bill-row">අයිතම<span>{d.items.length}</span></div>
+  </div>
+  <div className="bill-end">
+    <div className="cashier">අයකැමි: {sale.name}</div>
+    <svg className="bars" ref={ref} aria-label={d.invoice}/>
+    <div>{d.invoice}</div>
+    <div className="bill-footer">{s.footer}</div>
+  </div>
+ </article>
+}
 function near(a,b){
  if(a.length<b.length)return near(b,a)
  let i=0
@@ -271,5 +312,5 @@ return <form className="editor" onSubmit={e=>{e.preventDefault();send(action)}}>
 const f=k.replace('?',''),numeric='price mrp qty min cost amount paid'.split(' ').includes(f),secret=['pin','approval'].includes(f)
 if(f==='qty'&&form.id||f==='active'&&form.role==='ADMIN')return null
 return <label key={k}>{labels[f]||f}
-{options[f]?<select required value={form[f]??''} onChange={e=>change(f,f==='minutes'?+e.target.value:e.target.value)}><option value="">Select {f}</option>{options[f].map(v=><option value={v} key={v}>{f==='target'?d.staff.find(u=>u.id===v).name:v}</option>)}</select>:['image','logo','background'].includes(f)?<input type="file" accept="image/*" onChange={e=>{const file=e.target.files[0];if(!file)return;if(file.size>1500000)return notice('Choose an image under 1.5 MB');const reader=new FileReader();reader.onload=()=>change(f,reader.result);reader.readAsDataURL(file)}}/>:['active','disabled','damaged'].includes(f)?<input type="checkbox" checked={!!form[f]} onChange={e=>change(f,e.target.checked)}/>:<input required={!k.endsWith('?')} type={numeric?'number':f==='expiry'?'date':secret?'password':'text'} step="any" autoComplete="off" value={form[f]??''} onChange={e=>change(f,numeric&&e.target.value!==''?Number(e.target.value):e.target.value)}/>}</label>})}<button disabled={busy} className="primary">Save</button></form>}
+{f==='footer'?<textarea rows={4} value={form[f]??''} onChange={e=>change(f,e.target.value)}/>:options[f]?<select required value={form[f]??''} onChange={e=>change(f,f==='minutes'?+e.target.value:e.target.value)}><option value="">Select {f}</option>{options[f].map(v=><option value={v} key={v}>{f==='target'?d.staff.find(u=>u.id===v).name:v}</option>)}</select>:['image','logo','background'].includes(f)?<input type="file" accept="image/*" onChange={e=>{const file=e.target.files[0];if(!file)return;if(file.size>1500000)return notice('Choose an image under 1.5 MB');const reader=new FileReader();reader.onload=()=>change(f,reader.result);reader.readAsDataURL(file)}}/>:['active','disabled','damaged'].includes(f)?<input type="checkbox" checked={!!form[f]} onChange={e=>change(f,e.target.checked)}/>:<input required={!k.endsWith('?')} type={numeric?'number':f==='expiry'?'date':secret?'password':'text'} step="any" autoComplete="off" value={form[f]??''} onChange={e=>change(f,numeric&&e.target.value!==''?Number(e.target.value):e.target.value)}/>}</label>})}<button disabled={busy} className="primary">Save</button></form>}
 createRoot(document.getElementById('root')).render(<App/>)

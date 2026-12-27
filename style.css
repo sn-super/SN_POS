@@ -77,9 +77,31 @@ center{border-style:dashed;padding:38px 15px;color:#686d67;font-size:13px}center
 .dialog{background:white;border-radius:24px;width:min(490px,95vw);max-height:95dvh;overflow:auto;padding:23px;gap:12px}
 .dialog>*{flex:none}.dialog .spread button{padding:9px}.editor label{display:grid;gap:5px;text-transform:capitalize}.editor input[type=checkbox]{justify-self:start;width:22px;height:22px}
 .amount{font-size:24px;text-align:center;font-weight:bold}
-.receipt{font:12px 'Noto Sans Sinhala',sans-serif;color:black;width:72mm;text-align:center;margin:auto;overflow-wrap:anywhere}
-.receipt img{max-width:28mm;max-height:18mm}.receipt h2{font:900 18px 'Manrope Variable';text-transform:uppercase;letter-spacing:.02em}
-.receipt div{display:flex;justify-content:space-between;margin:5px 0}.receipt section{text-align:left}.receipt hr{border:0;border-top:1px dashed}.receipt h3{border-block:2px solid;margin:9px 0;padding:8px 0}.receipt svg:not(.lucide){max-width:62mm}
+.receipt{font:11px/1.32 Arial,'Noto Sans Sinhala',sans-serif;font-variant-numeric:tabular-nums;color:#000;background:#fff;width:70mm;max-width:100%;text-align:center;margin:auto;overflow-wrap:anywhere}
+.receipt .shop-mark{display:grid;place-items:center;min-height:45px}
+.receipt img{max-width:28mm;max-height:18mm}
+.receipt h2{font:900 17px/1.25 Arial,sans-serif;text-transform:uppercase;letter-spacing:.04em;margin:3px 0;-webkit-text-stroke:.55px}
+.receipt .bill-row{display:flex;justify-content:space-between;gap:6px;text-align:left;padding:2px 0}
+.receipt .bill-row>:last-child{text-align:right}
+.receipt .stamp{border-block:1px solid;margin-top:10px;padding:4px 0;align-items:center}
+.receipt .stamp span{white-space:nowrap}
+.receipt .customer,.receipt .cashier{text-align:left;padding:4px 0}
+.receipt .prices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));text-align:left;align-items:center;line-height:1.25}
+.receipt .prices>:nth-child(2){text-align:right;padding-right:14px}
+.receipt .prices>:last-child{text-align:right}
+.receipt .headings>:nth-child(2){text-align:center;padding:0}
+.receipt .headings{padding:4px 0;border-block:1px dashed}
+.receipt section{text-align:left;padding-top:4px}
+.receipt section .prices{margin-top:3px}
+.receipt .summary{margin-top:6px;border-top:1px solid;padding-bottom:4px}
+.receipt .grand{font-size:14px;border-bottom:1px solid;padding:5px 0;margin-bottom:8px}
+.receipt h3{font-size:19px;line-height:1.32;letter-spacing:0;border-block:2px solid;padding:7px 0;margin:0 0 7px}
+.receipt h3 strong{display:block;font:900 24px/1.25 Arial,sans-serif;letter-spacing:.02em;-webkit-text-stroke:.8px}
+.receipt .bill-end{border-top:1px dashed}
+.receipt svg.bars{display:block;margin:1px auto;height:42px;width:auto;max-width:62mm;shape-rendering:crispEdges}
+.receipt .bill-footer{white-space:pre-line;margin-top:5px}
+.receipt section,.receipt .summary,.receipt .bill-end{break-inside:avoid}
+.receipt .headings{break-after:avoid}
 @media(max-width:1050px){.workspace{padding:12px}.sale{gap:12px}.cards{grid-template-columns:repeat(auto-fill,minmax(175px,1fr))}nav{width:55px}.auth{padding-inline:7%}.login{grid-template-columns:50% 50%}.status{font-size:12px}}
 @media(max-width:800px){.sale{grid-template-columns:1fr 300px}.catalog>.row:first-child{display:grid;grid-template-columns:1fr auto}.search:first-child{grid-column:span 2}.catalog>.row:first-child button:last-child,header .status{display:none}.cart h3{font-size:16px}.workspace{font-size:13px}.brand{font-size:18px}.auth{padding-inline:6%}}
 @media(max-width:680px){.login{display:flex;flex-direction:column}.photo{min-height:22vh}.photo img{object-position:50% 61%}.auth{flex:1;padding:54px 7% 60px}.auth .status{top:15px;right:7%}.auth footer{bottom:17px}.clock{font-size:32px}.clock strong{font-size:14px}.app{flex-direction:column;padding:0}nav{flex-direction:row;width:100%;height:55px;padding:5px;overflow:auto}nav button{flex:none}nav>svg{margin:0 10px}.workspace{border-radius:14px}.sale{display:flex;flex-direction:column;overflow:auto}.catalog,.cart{min-height:65vh;flex:none;height:65vh}.catalog{gap:6px}.cards{grid-template-columns:1fr 1fr}.product{font-size:12px}.image{height:95px}header h2{font-size:18px}header button{padding:6px}.panel{overflow:visible}}
