@@ -95,6 +95,7 @@ center{border-style:dashed;padding:38px 15px;color:#686d67;font-size:13px}center
 .receipt section .prices{margin-top:3px}
 .receipt .summary{margin-top:6px;border-top:1px solid;padding-bottom:4px}
 .receipt .grand{font-size:14px;border-bottom:1px solid;padding:5px 0;margin-bottom:8px}
+.receipt .bars + div,.receipt h3{font-weight:400;-webkit-text-stroke:0}
 .receipt h3{font-size:19px;line-height:1.32;letter-spacing:0;border-block:2px solid;padding:7px 0;margin:0 0 7px}
 .receipt h3 strong{display:block;font:900 24px/1.25 Arial,sans-serif;letter-spacing:.02em;-webkit-text-stroke:.8px}
 .receipt .bill-end{border-top:1px dashed}
