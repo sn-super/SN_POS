@@ -1,0 +1,67 @@
+import {DurableObject} from 'cloudflare:workers'
+import {createRegister} from './register.js'
+
+function database(storage) {
+  const sql = storage.sql
+  return {
+    exec: statement => sql.exec(statement),
+    prepare(statement) {
+      const execute = (...args) => sql.exec(statement, ...args)
+      return {
+        get: (...args) => execute(...args).next().value,
+        all: (...args) => execute(...args).toArray(),
+        iterate: execute,
+        run: (...args) => ({changes: execute(...args).rowsWritten})
+      }
+    },
+    transaction: operation => () => storage.transactionSync(operation),
+    serialize: () => JSON.stringify({
+      version: 1,
+      meta: sql.exec('SELECT * FROM meta').toArray(),
+      events: sql.exec('SELECT * FROM events ORDER BY rowid').toArray()
+    })
+  }
+}
+
+const headers = {'Cache-Control':'no-store'}
+const fail = (error,status) => Response.json({error},{status,headers})
+
+export class Register extends DurableObject {
+  constructor(ctx,env) {
+    super(ctx,env)
+    this.handle = createRegister({
+      db: database(ctx.storage), env, key: env.PIN_KEY, reg:'REG-01', hosted:true
+    })
+  }
+
+  async fetch(request) {
+    const action = new URL(request.url).pathname.slice(5)
+    const body = await request.json().catch(() => null)
+    if (!body || typeof body !== 'object' || Array.isArray(body)) return fail('Invalid request',400)
+    let status = 200, response
+    await this.handle({
+      params:{action}, body, headers:{authorization:request.headers.get('Authorization')}
+    }, {
+      status(code) { status = code; return this },
+      json(value) { response = Response.json(value,{status,headers}) },
+      type() { return this },
+      send(data) { response = new Response(data,{headers:{...headers,'Content-Type':'application/json'}}) }
+    })
+    return response
+  }
+}
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url)
+    if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(request)
+    if (!env.ADMIN_EMAIL || !(env.ADMIN_PASSWORD?.length >= 16) || !(env.PIN_KEY?.length >= 32))
+      return fail('Cloudflare administrator secrets are not configured.',503)
+    if (request.method !== 'POST' || request.headers.get('Origin') !== url.origin ||
+        request.headers.get('Content-Type')?.split(';')[0] !== 'application/json')
+      return fail('Invalid request',403)
+    const length = Number(request.headers.get('Content-Length') ?? Infinity)
+    if (length > 1800000) return fail('Request exceeds register storage limit',413)
+    return env.REGISTERS.getByName('primary').fetch(request)
+  }
+}

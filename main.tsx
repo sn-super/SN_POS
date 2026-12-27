@@ -33,6 +33,7 @@ async function login(b){
 if(busy)return
 wait(true);message('')
 try{
+if(info.hosted&&!navigator.onLine)throw Error('Connect to the internet to use this register.')
 if(!b.pin&&!navigator.onLine)throw Error('You are offline. Use your Staff PIN to sign in.')
 if(reset){await api(reset,{...b,session:recovery});message(reset==='recover'?'Password changed. Sign in again.':'Check your email for a reset link.');mode('');recovery.type='';return}
 const u=await api('login',b);token=u.token;await start(u)
@@ -51,8 +52,8 @@ return <main className="login"><section className="photo"><img src={info.backgro
 <div className="tabs">{['Email','Staff PIN'].map((t,i)=><button key={t} type="button" className={pin===!!i&&!reset?'chosen':''} onClick={()=>{tab(!!i);set('');mode('');message('')}}>{i?<Grip/>:<Mail/>}{t}</button>)}</div>
 {pin?<><div className="dots">{Array.from({length:6},(_,i)=><i key={i} className={digits.length>i?'filled':''}/>)}</div><Pad press={key} pin/></>:<>
 {reset!=='recover'&&<label>Email address<div><input type="email" required name="email" autoComplete="username" placeholder="Enter email address"/></div></label>}
-{reset!=='reset'&&<label>{!reset&&<button type="button" className="forgot" onClick={()=>{mode('reset');message('')}}>Forgot password?</button>}{reset?'New password':'Password'}<div><input required autoComplete={reset?'new-password':'current-password'} name="password" placeholder="Enter password" type={show?'text':'password'}/><button type="button" aria-label="Show or hide password" onClick={()=>toggle(!show)}>{show?<EyeOff/>:<Eye/>}</button></div></label>}
-{info.enrolled===false&&!reset&&<label><input required type="checkbox" name="authorize"/> Authorize {info.reg} for offline use</label>}</>}
+{reset!=='reset'&&<label>{!info.hosted&&!reset&&<button type="button" className="forgot" onClick={()=>{mode('reset');message('')}}>Forgot password?</button>}{reset?'New password':'Password'}<div><input required autoComplete={reset?'new-password':'current-password'} name="password" placeholder="Enter password" type={show?'text':'password'}/><button type="button" aria-label="Show or hide password" onClick={()=>toggle(!show)}>{show?<EyeOff/>:<Eye/>}</button></div></label>}
+{!info.hosted&&info.enrolled===false&&!reset&&<label><input required type="checkbox" name="authorize"/> Authorize {info.reg} for offline use</label>}</>}
 {msg&&<aside role="alert">{msg}</aside>}<button className="primary" disabled={busy} onClick={()=>{if(pin&&digits.length<6)message('Enter all six digits.')}}>{busy?'Please wait…':reset==='reset'?'Send reset link':reset?'Save password':'Sign in'}<ArrowRight/></button>
 </form><footer><LockKeyhole size={15}/>Authorized staff only</footer></section></main>}
 function Receipt({sale,copy=false}){
@@ -71,7 +72,7 @@ function App(){
 const [info,update]=state<any>({}),[d,data]=state<any>(null),[si,lang]=state(localStorage.lang==='si'),[note,tell]=state(''),timer=useRef<any>(0)
 const notice=m=>{tell(m);clearTimeout(timer.current);timer.current=setTimeout(()=>tell(''),3500)}
 async function refresh(){const t=token;if(!t)return;const v=await api('state',{active:Date.now()-last<10000});if(t===token)data(v);return v}
-const lock=()=>{if(token)api('lock').catch(()=>{});token='';data(null);tell('');api('info').then(update).catch(()=>{})}
+const lock=()=>{if(token)api('lock').catch(()=>{});token='';data(null);tell('');api('info').then(update).catch(e=>notice(e.message))}
 effect(()=>{lock()},[]);effect(()=>{const active=()=>last=Date.now();window.addEventListener('keydown',active);window.addEventListener('pointerdown',active);const t=setInterval(()=>{if(token){if(d?.minutes&&Date.now()-last>=60000*d.minutes)lock();else refresh().catch(e=>e.message==='Session locked'?lock():notice(e.message))}},8000)
 return()=>{clearInterval(t);window.removeEventListener('keydown',active);window.removeEventListener('pointerdown',active)}},[d?.minutes])
 return <>{note&&<div className="toast">{note}</div>}{d?<Workspace {...{d,si,notice,lock,refresh}} toggle={()=>{localStorage.lang=si?'en':'si';lang(!si)}}/>:<Login key={String(info.enrolled)} {...{info,si}} start={async u=>{last=Date.now();await refresh();notice('Welcome, '+u.name)}}/>}</>}
@@ -240,7 +241,7 @@ return <div className="app"><nav><ShoppingBasket color="#c4f479"/>{nav.map(([nam
 <h3>Stock movements</h3>{table(['Time','Type','Product','Change','Reference','By'],history.filter(e=>['purchase','count','adjust'].includes(e.type)).reverse().map(e=>[date(e.time),e.type,e.data.name,e.data.delta,[e.data.supplier,e.data.reason].join(' '),e.name]))}</>}
 {page===8&&<><button className="green" onClick={()=>show('Expense')}>Record expense</button>{table(['Date','Expense','Amount'],history.filter(e=>e.type==='expense').map(e=>[date(e.time),e.data.name,rs(e.data.amount)]))}</>}
 {page===10&&<><button className="green" onClick={()=>show('Staff',{active:true})}>New cashier</button>{table(['Staff','Role','Status','PIN',''],d.staff.map(u=>[u.name,u.role,u.active?'Active':'Disabled',u.pin?'Set':'Not set',<button onClick={()=>show('Staff',{...u,pin:''})}>Edit / reset PIN</button>]))}</>}
-{page===11&&<><h3>{d.dev?'Local development · cloud disabled':d.sync} · {d.pending} pending</h3>{d.error}<p>Last sync {d.last?date(+d.last):'—'}</p><div className="row">{!d.dev&&<button onClick={()=>send('sync')}>Retry sync</button>}<button onClick={()=>api('backup').then(b=>save(b,'register.sqlite')).catch(e=>notice(e.message))}>Backup SQLite database</button></div>{table(['Register','Last contact','Pending','Authorization'],d.devices.map(r=>[r.register,r.seen||'—',r.waiting??d.pending,r.revoked?'Revoked':r.register===d.reg?'This register':<button onClick={()=>send('revoke',{device:r.device})}>Revoke</button>]))}
+{page===11&&<><h3>{d.dev?'Local development · cloud disabled':d.sync} · {d.pending} pending</h3>{d.error}{d.hosted?<p>Cloudflare · Online register</p>:<p>Last sync {d.last?date(+d.last):'—'}</p>}<div className="row">{!d.hosted&&!d.dev&&<button onClick={()=>send('sync')}>Retry sync</button>}<button onClick={()=>api('backup').then(b=>save(b,d.hosted?'register.json':'register.sqlite')).catch(e=>notice(e.message))}>{d.hosted?'Export register JSON':'Backup SQLite database'}</button></div>{table(['Register','Last contact','Pending','Authorization'],d.devices.map(r=>[r.register,r.seen||'—',r.waiting??d.pending,r.revoked?'Revoked':r.register===d.reg?'This register':<button onClick={()=>send('revoke',{device:r.device})}>Revoke</button>]))}
 {table(['Pending event','Type'],d.queue.map(r=>[r.id,history.find(e=>e.id===r.id)?.type]))}</>}
 {page===12&&table(['Date','Register','Actor','Action','Record','Approval'],[...history].reverse().map(e=>[date(e.time),e.register,e.name,e.type,e.data.invoice||e.data.name||e.id,e.data.approved]))}
 {page===14&&admin&&<Stocktake key={d.countDraft?.id||'new'} {...{d,table,exportCSV,send,busy,notice}}/>}

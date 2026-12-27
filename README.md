@@ -1,6 +1,8 @@
 # SN_POS
 Modern POS System
 
+[Deploy the online register to Cloudflare](CLOUDFLARE.md) · The steps below describe the local installation.
+
 # Recovered edition
 
 This public copy uses generic staff IDs and blank receipt contact fields. Configure the store address, phone and email in Settings before printing receipts. Start with a fresh database.
