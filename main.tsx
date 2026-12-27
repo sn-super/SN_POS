@@ -56,6 +56,12 @@ return <main className="login"><section className="photo"><img src={info.backgro
 {!info.hosted&&info.enrolled===false&&!reset&&<label><input required type="checkbox" name="authorize"/> Authorize {info.reg} for offline use</label>}</>}
 {msg&&<aside role="alert">{msg}</aside>}<button className="primary" disabled={busy} onClick={()=>{if(pin&&digits.length<6)message('Enter all six digits.')}}>{busy?'Please wait…':reset==='reset'?'Send reset link':reset?'Save password':'Sign in'}<ArrowRight/></button>
 </form><footer><LockKeyhole size={15}/>Authorized staff only</footer></section></main>}
+const thanks='අප සමඟ ගනුදෙනු කළාට ස්තුතියි!'
+function receiptFooter(footer=''){
+ const tail=footer.replace(/^(?:Thanks for shopping with us!|අප සමඟ ගනුදෙනු කළාට ස්තුතියි!)/i,'').trim()
+ return tail?thanks+'\n\n'+tail:thanks
+}
+const paymentMethods=['Cash','Credit','QR','Card','Bank Transfer']
 function Receipt({sale,copy=false}){
  const d=sale.data,s=d.store,ref=useRef(null)
  const stamp=new Date(sale.time)
@@ -81,11 +87,11 @@ function Receipt({sale,copy=false}){
   </section>)}
   <div className="summary">
     {d.discount>0&&<><div className="bill-row">උප එකතුව<span>{fmt(d.subtotal)}</span></div><div className="bill-row">වට්ටම<span>−{fmt(d.discount)}</span></div></>}
-    <div className="bill-row grand"><b>එකතුව</b><b>LKR {fmt(d.total)}</b></div>
-    {d.savings>0&&<h3>ඔබට ලැබුණු ලාභය<strong>LKR {fmt(d.savings)}</strong></h3>}
+    <div className="bill-row grand"><b>එකතුව</b><b>Rs. {fmt(d.total)}</b></div>
+    {d.savings>0&&<h3>ඔබට ලැබුණු ලාභය<strong>Rs. {fmt(d.savings)}</strong></h3>}
     {d.method==='Credit'?<>
-      <div className="bill-row">ගෙවූ මුදල<span>{fmt(d.cash)}</span></div>
-      <div className="bill-row"><b>ණය ශේෂය</b><b>{fmt(d.credit)}</b></div>
+      <div className="bill-row">ගෙවූ මුදල<span>{rs(d.cash)}</span></div>
+      <div className="bill-row"><b>ණය ශේෂය</b><b>{rs(d.credit)}</b></div>
     </>:<>
       <div className="bill-row">{d.method==='Cash'?'මුදල්':d.method}<span>{fmt(d.received+d.total-d.cash)}</span></div>
       {d.method==='Split'&&<div className="bill-row">Cash / Card<span>{fmt(d.cash)} / {fmt(d.total-d.cash)}</span></div>}
@@ -97,7 +103,7 @@ function Receipt({sale,copy=false}){
     <div className="cashier">අයකැමි: {sale.name}</div>
     <svg className="bars" ref={ref} aria-label={d.invoice}/>
     <div>{d.invoice}</div>
-    <div className="bill-footer">{s.footer}</div>
+    <div className="bill-footer">{receiptFooter(s.footer)}</div>
   </div>
  </article>
 }
@@ -178,7 +184,12 @@ await refresh();return true
 }catch(e){notice(e.message);return false}finally{saving.current=false;wait(false)}
 }
 const cash=form.method==='Cash'?total:form.method==='Credit'?Number(form.received||0):0,received=Number(form.received||0)
+const isCredit=form.method==='Credit'
+const creditDue=round(total-received)
+const invalidPayment=!Number.isFinite(received)||received<0||round(received)!==received||received<cash||
+ (isCredit&&(!draft.customerId||creditDue<=0))
 function finish(print){
+if(invalidPayment)return notice(isCredit&&!draft.customerId?'Select a customer for credit':'Check the amount received')
 if(!admin&&draft.discount&&form.approval?.length!==6){if(form.confirm)notice('Enter a six-digit administrator PIN');return change('confirm',true)}
 send('sale',{...draft,total,method:form.method,received,cash,request:form.request,approval:form.approval},print)}
 function confirm(){
@@ -192,19 +203,24 @@ const v=String(form[field]||'')
 if(k==='←')return change(field,v.slice(0,-1))
 if(k==='C')return change(field,'')
 if((field==='approval'?/^\d{0,6}$/:/^\d{0,8}(\.\d{0,3})?$/).test(v+k))change(field,v+k)}
-function directPrint(sale,copy=true){show('Receipt',{sale,copy,direct:true})}
-effect(()=>{if(modal!=='Receipt'||!form.direct)return
-let stopped=false
-async function printNow(){
-await document.fonts.ready
-await Promise.all(Array.from(document.querySelectorAll<HTMLImageElement>('.receipt img')).map(i=>i.decode().catch(()=>{})))
-if(stopped)return
-window.print()
-open(null)
+const [printJob,queuePrint]=state<any>(null)
+function directPrint(sale,copy=true){
+ if(printJob)return
+ open(null)
+ queuePrint({sale,copy})
 }
-const id=requestAnimationFrame(()=>void printNow())
-return()=>{stopped=true;cancelAnimationFrame(id)}
-},[modal,form])
+effect(()=>{
+ if(!printJob)return
+ let stopped=false
+ async function printNow(){
+  await document.fonts.ready
+  await Promise.all(Array.from(document.querySelectorAll<HTMLImageElement>('.print-job img')).map(i=>i.decode().catch(()=>{})))
+  if(stopped)return
+  try{window.print()}finally{queuePrint(null)}
+ }
+ const id=requestAnimationFrame(()=>void printNow())
+ return()=>{stopped=true;cancelAnimationFrame(id)}
+},[printJob])
 const reprint=()=>{const e=history.findLast(e=>e.type==='sale');if(e)directPrint(e)}
 effect(()=>{
 function keys(e){
@@ -212,8 +228,9 @@ const k=e.key,focus=e.target,prevent=()=>e.preventDefault()
 if(k==='F6'||e.ctrlKey&&k==='l'){prevent();lock();return}
 if(k==='Escape'){prevent();if(modal)open(null);else{path(0);focus.blur()}return}
 if(modal){
-if(modal==='Receipt'&&k==='F10'){prevent();window.print()}
+if(modal==='Receipt'&&(k==='F10'||e.ctrlKey&&k==='p')){prevent();directPrint(form.sale,form.copy??false)}
 if(['Payment','Quantity','Weight','Volume','Discount'].includes(modal)){
+if(focus.tagName==='SELECT'&&k==='Enter')return
 if(/^[\d.]$/.test(k)||k==='Backspace'){prevent();press(k==='Backspace'?'←':k)}
 if(k==='F10'||k==='Enter'){prevent();confirm()}}
 return}
@@ -277,7 +294,12 @@ return <div className="app"><nav><ShoppingBasket color="#c4f479"/>{nav.map(([nam
 {page===5?<><div className="row">{nav.slice(6).map(([label,Icon],i)=><button key={label} onClick={()=>path(i+6)}><Icon/>{navName(i+6)}</button>)}</div>{!!low.length&&<button onClick={()=>path(6)}>Check stock · {low.slice(0,6).map(p=>p.name+' ('+p.qty+')').join(', ')}</button>}<h3>Recent sales</h3>{salesTable(bills.filter(e=>e.type==='sale').slice(-10).reverse())}</>:<><div className="spread"><h3>Cashier performance</h3><button onClick={()=>exportCSV([headers,...reportRows])}>Export CSV</button></div>{table(headers,reportRows)}
 <h3>Products sold</h3>{table(['Product','Quantity','Before bill discounts','Cost'],products.map(p=>{const line=v=>v.items.find(l=>l.id===p.id);return [p.name,net(v=>line(v)?.count||0),rs(net(v=>line(v)?.sum||0)),rs(net(v=>(line(v)?.count||0)*(line(v)?.cost||0)))]}).filter(r=>r[1]))}
 <h3>Categories</h3>{table(['Category','Before bill discounts','Cost'],[...new Set(bills.flatMap(e=>e.data.items.map(p=>p.category)))].map(c=>[c,rs(net(v=>sum(v.items.filter(p=>p.category===c),p=>p.sum))),rs(net(v=>sum(v.items.filter(p=>p.category===c),p=>p.cost*p.count)))]))}
-<h3>Payment totals</h3>{table(['Method','Amount'],['Cash','Credit','QR','Card','Bank Transfer','Bank transfer','Split'].map(m=>[m,rs(net(v=>v.method===m?v.total:0))]))}</>}</>}
+<h3>Payment totals</h3>{table(['Method','Amount'],paymentMethods.map(m=>[m,rs(net(v=>{
+ if(m==='Cash')return v.cash||0
+ if(m==='Credit')return v.credit||0
+ if(m==='Card'&&v.method==='Split')return v.total-v.cash
+ return (v.method==='Bank transfer'?'Bank Transfer':v.method)===m?v.total:0
+}))]))}</>}</>}
 {page===6&&<><div className="row"><input placeholder="Find a product" value={q} onChange={e=>search(e.target.value)}/><button className="green" onClick={()=>show('Product',{unit:'Each',qty:0,min:5})}><Plus/>New product</button><button onClick={()=>path(14)}>Physical stock count</button></div>{table(['Product','Category','Code','Stock','Cost','Price','Actions'],products.filter(match).map(p=>[<button onClick={()=>show('Product',p)}>{p.name}{p.disabled?' (inactive)':''}</button>,p.category,p.barcode,<b style={{color:p.qty<=p.min?'#bc4800':''}}>{p.qty} {p.unit}</b>,rs(p.cost),rs(p.price),<div className="row">{['Purchase','Count','Adjust'].map(a=><button key={a} onClick={()=>show(a,{id:p.id,cost:p.cost,name:p.name,qty:p.qty})}>{a}</button>)}</div>]))}
 <h3>Stock movements</h3>{table(['Time','Type','Product','Change','Reference','By'],history.filter(e=>['purchase','count','adjust'].includes(e.type)).reverse().map(e=>[date(e.time),e.type,e.data.name,e.data.delta,[e.data.supplier,e.data.reason].join(' '),e.name]))}</>}
 {page===8&&<><button className="green" onClick={()=>show('Expense')}>Record expense</button>{table(['Date','Expense','Amount'],history.filter(e=>e.type==='expense').map(e=>[date(e.time),e.data.name,rs(e.data.amount)]))}</>}
@@ -288,16 +310,22 @@ return <div className="app"><nav><ShoppingBasket color="#c4f479"/>{nav.map(([nam
 {page===14&&admin&&<Stocktake key={d.countDraft?.id||'new'} {...{d,table,exportCSV,send,busy,notice}}/>}
 {page===13&&<><h3>{d.settings.name}</h3><p>{d.settings.address} · {d.settings.phone}</p><button onClick={()=>show('Settings',d.settings)}>Edit store, receipt & lock screen</button><p>Printer · 80 mm thermal · Select printer in system print dialog</p></>}
 </div>}</div>
-{modal&&<div className={form.direct?'shade direct':'shade'}><div className="dialog" role="dialog"><div className="spread"><h2>{label(modal)}</h2><button aria-label="Close" onClick={()=>open(null)}><X/></button></div>
-{modal==='Receipt'?<><Receipt {...form}/><button className="primary" onClick={()=>window.print()}><Printer/>{t('Print receipt','බිල්පත මුද්‍රණය කරන්න')}</button><button onClick={()=>path(0)}>{t('Back to sale','විකිණීමට ආපසු')}</button></>:modal==='Customer'?<><button onClick={()=>{saveDraft({customer:'',customerId:''});open(null)}}>Walk-in customer</button>{d.customers.map((c,i)=><button key={i} onClick={()=>{saveDraft({customer:c.name,customerId:c.id});open(null)}}>{c.name} · {c.phone}</button>)}<button onClick={()=>person('Customer details')}>New customer</button></>:modal==='Shortcuts'?table(['Key','Action'],[['F2','Search'],['F3','Customer'],['F4 / F5','Quantity / weight'],['F6','Lock'],['F7 / F8','Hold / retrieve'],['F9 / F10','Payment / print'],['F11 / F12','Fullscreen / POS'],['Ctrl + P','Last receipt'],['+ / − / Delete','Edit selected line'],['Esc','Back']]):
+{printJob&&<div className="print-job"><Receipt {...printJob}/></div>}
+{modal&&!printJob&&<div className="shade"><div className="dialog" role="dialog"><div className="spread"><h2>{label(modal)}</h2><button aria-label="Close" onClick={()=>open(null)}><X/></button></div>
+{modal==='Receipt'?<><Receipt {...form}/><button className="primary" onClick={()=>directPrint(form.sale,form.copy??false)}><Printer/>{t('Print receipt','බිල්පත මුද්‍රණය කරන්න')}</button><button onClick={()=>path(0)}>{t('Back to sale','විකිණීමට ආපසු')}</button></>:modal==='Customer'?<><button onClick={()=>{saveDraft({customer:'',customerId:''});open(null)}}>Walk-in customer</button>{d.customers.map((c,i)=><button key={i} onClick={()=>{saveDraft({customer:c.name,customerId:c.id});open(null)}}>{c.name} · {c.phone}</button>)}<button onClick={()=>person('Customer details')}>New customer</button></>:modal==='Shortcuts'?table(['Key','Action'],[['F2','Search'],['F3','Customer'],['F4 / F5','Quantity / weight'],['F6','Lock'],['F7 / F8','Hold / retrieve'],['F9 / F10','Payment / print'],['F11 / F12','Fullscreen / POS'],['Ctrl + P','Last receipt'],['+ / − / Delete','Edit selected line'],['Esc','Back']]):
 modal==='Payment'?<>
 <h2 className="spread">{t('Total','එකතුව')}<span>{rs(total)}</span></h2>
-<div className="row">{['Cash','Credit','QR','Card','Bank Transfer'].map(m=><button className={form.method===m?'green':''} key={m} onClick={()=>set({...form,method:m,confirm:false,focus:'received',received:'',cash:''})}>{label(m)}</button>)}</div>
+<div className="row payment-methods">{paymentMethods.map(m=><button className={form.method===m?'green':''} key={m} onClick={()=>set({...form,method:m,confirm:false,focus:'received',received:'',cash:''})}>{label(m)}</button>)}</div>
 {form.confirm?<h3>Admin PIN · {'●'.repeat(form.approval?.length||0)}</h3>:<>
-{form.method==='Credit'&&<><label>Customer<select value={draft.customerId||''} onChange={e=>{const c=d.customers.find(v=>v.id===e.target.value);saveDraft({customer:c?.name||'',customerId:c?.id||''})}}><option value="">Select customer</option>{d.customers.map(c=><option value={c.id} key={c.id}>{c.name} · {c.phone}</option>)}</select></label><b>Outstanding credit {rs(total-received)}</b></>}
-{['Cash','Credit'].includes(form.method)&&<><button className="amount" onClick={()=>change('focus','received')}>{t('Received','ලැබුණු මුදල')} {form.received||'0'}</button><div className="row">{form.method==='Cash'&&['Exact',100,200,500,1000,2000,5000,10000].map(n=><button key={n} onClick={()=>change('received',String(n==='Exact'?cash:n))}>{n}</button>)}</div>{form.method==='Cash'&&<b>{received>=cash?t('Change','ඉතිරි මුදල'):'Remaining'} {rs(Math.abs(received-cash))}</b>}</>}</>}
+{isCredit&&<><label className="credit-customer">{t('Customer','පාරිභෝගිකයා')}<select value={draft.customerId||''} onChange={e=>{const c=d.customers.find(v=>v.id===e.target.value);saveDraft({customer:c?.name||'',customerId:c?.id||''})}}><option value="">Select customer</option>{d.customers.map(c=><option value={c.id} key={c.id}>{c.name} · {c.phone}</option>)}</select></label>
+<div className="row credit-options">
+ <button onClick={()=>change('received','')}>{t('Full credit','සම්පූර්ණ ණය')}</button>
+ <button onClick={()=>change('received',String(round(total/2)))}>{t('Pay half','අඩක් ගෙවන්න')}</button>
+ <b>{creditDue>0?t('Credit balance','ණය ශේෂය')+' '+rs(creditDue):t('Use Cash for full payment','සම්පූර්ණ ගෙවීමට මුදල් තෝරන්න')}</b>
+</div></>}
+{['Cash','Credit'].includes(form.method)&&<><button className="amount" onClick={()=>change('focus','received')}>{isCredit?t('Paid now','දැන් ගෙවූ මුදල'):t('Received','ලැබුණු මුදල')} {form.received||'0'}</button><div className="row">{form.method==='Cash'&&['Exact',100,200,500,1000,2000,5000,10000].map(n=><button key={n} onClick={()=>change('received',String(n==='Exact'?cash:n))}>{n}</button>)}</div>{form.method==='Cash'&&<b>{received>=cash?t('Change','ඉතිරි මුදල'):'Remaining'} {rs(Math.abs(received-cash))}</b>}</>}</>}
 {(form.confirm||['Cash','Credit'].includes(form.method))&&<Pad press={press} pin={form.confirm}/>}
-<button className="primary" disabled={busy||received<cash||cash>total||form.method==='Credit'&&(!draft.customerId||received>=total)} onClick={()=>finish(true)}>{t('Complete & print','ගෙවා මුද්‍රණය කරන්න')} · F10</button><button disabled={busy||received<cash||cash>total||form.method==='Credit'&&(!draft.customerId||received>=total)} onClick={()=>finish(false)}>{t('Complete without print','මුද්‍රණය නොකර අවසන් කරන්න')}</button></>:form.p||modal==='Discount'?<>
+<button className="primary" disabled={busy||invalidPayment} onClick={()=>finish(true)}>{t('Complete & print','ගෙවා මුද්‍රණය කරන්න')} · F10</button><button disabled={busy||invalidPayment} onClick={()=>finish(false)}>{t('Complete without print','මුද්‍රණය නොකර අවසන් කරන්න')}</button></>:form.p||modal==='Discount'?<>
 <strong>{form.p?.name||'Bill discount (Rs.)'}</strong><div className="amount">{form.value||0} {form.unit}</div>{form.p&&form.unit!=='Each'&&<div className="row">{[form.p.unit,form.p.unit==='kg'?'g':'ml'].map(v=><button className={v===form.unit?'green':''} key={v} onClick={()=>change('unit',v)}>{v}</button>)}</div>}<Pad press={press}/><button className="primary" onClick={confirm}>{t('Confirm','තහවුරු කරන්න')}</button></>:
 <Editor {...{modal,form,change,d,admin,send,busy,notice}}/>}
 </div></div>}</div>}

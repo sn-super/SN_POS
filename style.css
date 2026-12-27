@@ -114,6 +114,14 @@ nav button.on{background:var(--lime);color:#151515}
 @media(min-width:1150px){.stats{grid-template-columns:repeat(7,minmax(0,1fr))}.stats section{padding:15px}.stats h2{font-size:clamp(16px,1.32vw,25px);overflow-wrap:anywhere}}
 @media(max-height:800px){.auth{padding-block:55px}.auth footer{bottom:15px}.auth .status{top:15px}.auth .tabs{margin-top:18px}.auth .dots{margin:18px 0}.auth .primary{margin-top:20px}}
 
-@media screen{.shade.direct{visibility:hidden;pointer-events:none}}
+@media screen{.print-job{position:fixed;left:-10000px;top:0;pointer-events:none}}
+@media print{.print-job{display:block;width:80mm}.app:has(.print-job)>.shade{display:none}}
+.payment-methods,.credit-options{flex-wrap:wrap;gap:6px}
+.payment-methods button,.credit-options button{padding:7px 10px}
+.credit-customer{display:flex;align-items:center;gap:8px}
+.credit-customer select{flex:1;min-width:0}
+.credit-options b{margin-left:auto}
+.dialog:has(.payment-methods){width:min(540px,95vw)}
+.dialog:has(.payment-methods) .pad button{min-height:40px}
 
 .photo{background:radial-gradient(ellipse at 60% 40%,#646464,#131313)}

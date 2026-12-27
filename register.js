@@ -57,7 +57,7 @@ if(type!=='draft')history.push(e)
 }
 function replay(){
 catalog=new Map();staff=new Map();history=[];drafts=new Map();held=new Map();customers=[];suppliers=[];devices=new Map();revoked=new Set()
-settings={name:'SN Super Mart',address:'',phone:'',email:'',footer:'Thanks for shopping with us!',minutes:5}
+settings={name:'SN Super Mart',address:'',phone:'',email:'',footer:'අප සමඟ ගනුදෙනු කළාට ස්තුතියි!',minutes:5}
 for(const row of db.prepare('select payload from events order by rowid').iterate())apply(JSON.parse(row.payload))
 }
 replay()
