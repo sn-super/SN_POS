@@ -4,9 +4,34 @@ export async function choosePrinter(){
  const usb=(navigator as any).usb
  if(!usb)throw Error('USB access is unavailable. Use Chrome on Android or select system printing.')
  const selected=await usb.requestDevice({filters:[{classCode:7},{vendorId:0x0483},{vendorId:0x1fc9},{vendorId:0x0456},{vendorId:0x0fe6},{vendorId:0x0416}]})
+ device=null
+ try{
+  await openPrinter(selected)
+ }finally{await selected.close().catch(()=>{})}
  device=selected
  localStorage.usbPrinter=JSON.stringify([selected.vendorId,selected.productId,selected.serialNumber||''])
  return selected.productName||'USB printer'
+}
+async function openPrinter(printer:any){
+ try{
+  await printer.open()
+  if(!printer.configuration)await printer.selectConfiguration(printer.configurations[0].configurationValue)
+ }catch{
+  throw Error('Cannot open the USB printer. On Windows choose System printer and use the Xprinter driver. On Android check USB permission and the OTG cable.')
+ }
+ const candidates=printer.configuration.interfaces.flatMap(i=>
+  (i.alternates?.length?i.alternates:[i.alternate]).map(alt=>({i,alt,ep:alt.endpoints.find(e=>e.direction==='out'&&e.type==='bulk')}))
+ ).filter(c=>c.ep)
+ const port=candidates.find(c=>c.alt.interfaceClass===7)||candidates.find(c=>c.alt.interfaceClass===255)
+ if(!port)throw Error('This device has no supported USB printer output. Choose System printer.')
+ try{
+  await printer.claimInterface(port.i.interfaceNumber)
+  if(port.alt.alternateSetting!==port.i.alternate.alternateSetting)
+   await printer.selectAlternateInterface(port.i.interfaceNumber,port.alt.alternateSetting)
+ }catch{
+  throw Error('Could not claim the USB interface. If Windows has a printer driver, use System printer. Otherwise close other apps using the printer and reconnect.')
+ }
+ return port.ep
 }
 export function raster(image:ImageData){
  const {width,height,data}=image,bytes=Math.ceil(width/8)
@@ -29,12 +54,7 @@ export async function printUsb(receipt:HTMLElement){
   onclone:doc=>{const box=doc.querySelector<HTMLElement>('.print-job');if(box)Object.assign(box.style,{position:'static',width:'80mm'})}})
  const ctx=canvas.getContext('2d')!
  try{
-  await device.open()
-  if(!device.configuration)await device.selectConfiguration(device.configurations[0].configurationValue)
-  const iface=device.configuration.interfaces.find(i=>[7,255].includes(i.alternate.interfaceClass)&&i.alternate.endpoints.some(ep=>ep.direction==='out'&&ep.type==='bulk'))
-  if(!iface)throw Error('No ESC/POS USB output. Use the system print driver.')
-  await device.claimInterface(iface.interfaceNumber)
-  const ep=iface.alternate.endpoints.find(e=>e.direction==='out'&&e.type==='bulk')
+  const ep=await openPrinter(device)
   async function send(data:Uint8Array){
    const r=await device.transferOut(ep.endpointNumber,data)
    if(r.status!=='ok'||r.bytesWritten!==data.length)throw Error('USB write interrupted. Check paper and cable before reprinting.')

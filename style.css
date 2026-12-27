@@ -106,7 +106,7 @@ center{border-style:dashed;padding:38px 15px;color:#686d67;font-size:13px}center
 @media(max-width:1050px){.workspace{padding:12px}.sale{gap:12px}.cards{grid-template-columns:repeat(auto-fill,minmax(175px,1fr))}nav{width:55px}.auth{padding-inline:7%}.login{grid-template-columns:50% 50%}.status{font-size:12px}}
 @media(max-width:800px){.sale{grid-template-columns:1fr 300px}.catalog>.row:first-child{display:grid;grid-template-columns:1fr auto}.search:first-child{grid-column:span 2}.catalog>.row:first-child button:last-child,header .status{display:none}.cart h3{font-size:16px}.workspace{font-size:13px}.brand{font-size:18px}.auth{padding-inline:6%}}
 @media(max-width:680px){.login{display:flex;flex-direction:column}.photo{min-height:22vh}.photo img{object-position:50% 61%}.auth{flex:1;padding:54px 7% 60px}.auth .status{top:15px;right:7%}.auth footer{bottom:17px}.clock{font-size:32px}.clock strong{font-size:14px}.app{flex-direction:column;padding:0}nav{flex-direction:row;width:100%;height:55px;padding:5px;overflow:auto}nav button{flex:none}nav>svg{margin:0 10px}.workspace{border-radius:14px}.sale{display:flex;flex-direction:column;overflow:auto}.catalog,.cart{min-height:65vh;flex:none;height:65vh}.catalog{gap:6px}.cards{grid-template-columns:1fr 1fr}.product{font-size:12px}.image{height:95px}header h2{font-size:18px}header button{padding:6px}.panel{overflow:visible}}
-@media print{@page{margin:0;size:auto}body,:root{background:white}.app,.shade,.dialog,#root{display:block;position:static;background:white;padding:0;margin:0;width:80mm;height:auto;max-height:none;overflow:visible}.workspace,nav,.dialog>:not(.receipt),.toast{display:none}.receipt{margin:3mm auto}.receipt section,.receipt h3{break-inside:avoid}}
+@media print{@page{margin:0;size:auto}body,:root{background:white}.app,.shade,.dialog,#root{display:block;position:static;background:white;padding:0;margin:0;width:100%;max-width:80mm;height:auto;max-height:none;overflow:visible}.workspace,nav,.dialog>:not(.receipt),.toast{display:none}.receipt{margin:3mm auto}.receipt section,.receipt h3{break-inside:avoid}}
 .cards{grid-auto-rows:max-content}
 .product{min-height:max-content}
 .product>*{flex-shrink:0}
@@ -116,7 +116,7 @@ nav button.on{background:var(--lime);color:#151515}
 @media(max-height:800px){.auth{padding-block:55px}.auth footer{bottom:15px}.auth .status{top:15px}.auth .tabs{margin-top:18px}.auth .dots{margin:18px 0}.auth .primary{margin-top:20px}}
 
 @media screen{.print-job{position:fixed;left:-10000px;top:0;pointer-events:none}}
-@media print{.print-job{display:block;width:80mm}.app:has(.print-job)>.shade{display:none}}
+@media print{.print-job{display:block;width:100%;max-width:80mm}.app:has(.print-job)>.shade{display:none}}
 .payment-methods,.credit-options{flex-wrap:wrap;gap:6px}
 .payment-methods button,.credit-options button{padding:7px 10px}
 .credit-customer{display:flex;align-items:center;gap:8px}
@@ -131,7 +131,7 @@ nav button.on{background:var(--lime);color:#151515}
 @media screen {
  .catalog{gap:10px}
  .catalog .cards{
-   --columns:10;
+   --columns:8;
    flex:1 1 0;min-height:0;min-width:0;gap:5px;scrollbar-width:thin;
    grid-template-columns:repeat(var(--columns),minmax(0,1fr));
    grid-auto-rows:max(108px,calc((100% - 15px)/4));
@@ -150,9 +150,15 @@ nav button.on{background:var(--lime);color:#151515}
  .cards .product>div:last-child{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);padding:0;border:0}
  .cards .product:hover,.cards .product.chosen{background:#edffda;border-color:#83ae51}
 }
-@media screen and (max-width:1239px){.catalog .cards{--columns:8}}
 @media screen and (max-width:1099px){.catalog .cards{--columns:6}}
 @media screen and (max-width:949px){.catalog .cards{--columns:5}}
 @media screen and (max-width:829px){.catalog .cards{--columns:4}}
 @media screen and (max-width:680px){.catalog .cards{--columns:4;grid-auto-rows:125px}}
 @media screen and (max-width:399px){.catalog .cards{--columns:3}}
+
+@media screen {
+ .windows-print{line-height:1.5}
+ .windows-print ol{padding-left:20px}
+ .windows-print li{margin:6px 0}
+ .windows-print a{color:#305b0f;text-decoration:underline}
+}

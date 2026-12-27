@@ -295,7 +295,10 @@ const v=String(form[field]||'')
 if(k==='←')return change(field,v.slice(0,-1))
 if(k==='C')return change(field,'')
 if((field==='approval'?/^\d{0,6}$/:/^\d{0,8}(\.\d{0,3})?$/).test(v+k))change(field,v+k)}
-const [mode,setMode]=state(localStorage.printMethod||'system')
+const windows=/Windows/i.test(navigator.userAgent)||/^Win/.test(navigator.platform)
+const [mode,setMode]=state(windows?'system':localStorage.printMethod||'system')
+const [usbStatus,setUsbStatus]=state('')
+const [connecting,setConnecting]=state(false)
 const [printJob,queuePrint]=state<any>(null)
 function directPrint(sale,copy=true,system=false){
  if(printJob)return
@@ -310,7 +313,7 @@ effect(()=>{
   await Promise.all(Array.from(document.querySelectorAll<HTMLImageElement>('.print-job img')).map(i=>i.decode().catch(()=>{})))
   if(stopped)return
   try{
-   if(mode==='usb'&&!printJob.system)await printUsb(document.querySelector('.print-job .receipt')!)
+   if(!windows&&mode==='usb'&&!printJob.system)await printUsb(document.querySelector('.print-job .receipt')!)
    else window.print()
   }catch(e){show('Print error',{...printJob,reason:e.message||'Printer unavailable'})}
   finally{queuePrint(null)}
@@ -414,19 +417,36 @@ return <div className="app"><nav><ShoppingBasket color="#c4f479"/>{nav.map(([nam
 {modal&&!printJob&&<div className="shade"><div className="dialog" role="dialog"><div className="spread"><h2>{label(modal)}</h2><button aria-label="Close" onClick={()=>open(null)}><X/></button></div>
 {modal==='Printer'?<>
  <div className="printer-card"><Printer/><div><b>Xprinter · Thermal receipt</b><p>Windows USB or Android USB OTG</p></div></div>
- <label>Print method<select value={mode} onChange={e=>{localStorage.printMethod=e.target.value;setMode(e.target.value)}}>
-  <option value="system">System printer</option><option value="usb">Direct USB · ESC/POS</option>
- </select></label>
- {mode==='usb'?<>
- <p>Use Chrome with an OTG cable. Select your ESC/POS printer and allow USB access. If another driver owns the port, use System printer.</p>
- <select aria-label="Paper width" defaultValue={localStorage.paperDots||'576'} onChange={e=>localStorage.paperDots=e.target.value}><option value="576">80 mm · 576 dots</option><option value="384">58 mm · 384 dots</option></select>
- <button onClick={async()=>{try{notice('Selected '+await choosePrinter())}catch(e){notice(e.message)}}}>Connect USB printer</button>
- </>:<p>On Windows, select your installed Xprinter driver and 80 mm paper in the print dialog. Disable headers and footers. Android requires a compatible print service or direct USB.</p>}
- <button className="primary" onClick={()=>directPrint({time:Date.now(),name:me.name,data:{invoice:'TEST-001',store:d.settings,customer:'PRINT TEST · NO SALE',method:'Cash',items:[{id:'test',name:'Xprinter test',count:1,unit:'Each',price:0,sum:0}],total:0,received:0,cash:0}},false)}><Printer/>Print test slip</button>
+ {windows?<div className="windows-print">
+   <b>Windows system printer · 80 mm</b>
+   <p>Use the installed Xprinter driver. Windows manages the USB connection.</p>
+   <ol>
+    <li>Set your Xprinter as the default printer in Windows.</li>
+    <li>Open this POS in a normal Chrome window and print a test slip. Select the Xprinter as the destination.</li>
+    <li>Choose 80 mm roll paper, 100% scale and no margins. Turn off headers and footers.</li>
+   </ol>
+   <a href="ms-settings:printers">Open Windows printer settings</a>
+  </div>:<>
+  <label>Print method<select value={mode} onChange={e=>{localStorage.printMethod=e.target.value;setMode(e.target.value);setUsbStatus('')}}>
+   <option value="system">System printer</option><option value="usb">Direct USB · ESC/POS</option>
+  </select></label>
+  {mode==='usb'?<>
+   <p>Use Chrome with an OTG cable. Select your ESC/POS printer and allow USB access.</p>
+   <select aria-label="Paper width" defaultValue={localStorage.paperDots||'576'} onChange={e=>localStorage.paperDots=e.target.value}><option value="576">80 mm · 576 dots</option><option value="384">58 mm · 384 dots</option></select>
+   <button disabled={connecting} onClick={async()=>{
+    setConnecting(true);setUsbStatus('')
+    try{setUsbStatus('USB connection verified · '+await choosePrinter())}
+    catch(e){setUsbStatus(e.name==='NotFoundError'?'No printer selected. Check the USB cable and printer power.':e.message)}
+    finally{setConnecting(false)}
+   }}>{connecting?'Checking USB…':'Connect USB printer'}</button>
+   {usbStatus&&<p role="status">{usbStatus}</p>}
+  </>:<p>Choose your printer in the system dialog. Android requires a compatible print service or Direct USB.</p>}
+ </>}
+ <button className="primary" disabled={connecting} onClick={()=>directPrint({time:Date.now(),name:me.name,data:{invoice:'TEST-001',store:d.settings,customer:'PRINT TEST · NO SALE',method:'Cash',items:[{id:'test',name:'Xprinter test',count:1,unit:'Each',price:0,sum:0}],total:0,received:0,cash:0}},false)}><Printer/>Print test slip</button>
  <button onClick={reprint} disabled={!saleList.length}>Reprint last sale</button>
 </>:modal==='Print error'?<>
  <p role="alert">{form.reason}</p><b>Invoice {form.sale.data.invoice}</b>
- <p>Check the paper before retrying. Reprinting does not create a new sale.</p>
+ <p>{windows?'Check the Windows print queue and selected destination before retrying.':'Check the paper before retrying.'} Reprinting does not create a new sale.</p>
  <button className="primary" onClick={()=>directPrint(form.sale,form.copy,true)}>Use system printer</button>
  <button onClick={()=>show('Printer')}>Printer settings</button>
 </>:
