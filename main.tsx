@@ -260,7 +260,7 @@ function Receipt({sale,copy=false}){
    return <section key={p.id}>
     <b lang="si">{billName(p.name||p.si||"",p.si&&p.si!==p.name?p.si:"")} · {p.unit==='Each'?p.count:p.count.toFixed(3)+' '+p.unit}</b>
     <div className="prices"><span>{p.mrp>ourPrice?fmt(p.mrp):'—'}</span><span>{fmt(ourPrice)}</span><span>{fmt(gross)}</span></div>
-    {special>0&&<div className="bill-row">Special Discount<span>−{fmt(special)}</span></div>}
+    {special>0&&<div className="bill-row">විශේෂ මිල අඩු කිරීම<span>−{fmt(special)}</span></div>}
    </section>
   })}
   <div className="summary">
