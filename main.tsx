@@ -256,6 +256,7 @@ function Receipt({sale,copy=false}){
   {d.items.map(p=><section key={p.id}>
     <b lang="si">{billName(p.name||p.si||"",p.si&&p.si!==p.name?p.si:"")} · {p.unit==='Each'?p.count:p.count.toFixed(3)+' '+p.unit}</b>
     <div className="prices"><span>{p.mrp>p.price?fmt(p.mrp):'—'}</span><span>{fmt(p.price)}</span><span>{fmt(p.sum)}</span></div>
+    {p.unitDiscount>0&&<div className="bill-row">භාණ්ඩ වට්ටම<span>−{fmt(round(round(p.originalPrice*p.count)-p.sum))}</span></div>}
   </section>)}
   <div className="summary">
     {d.discount>0&&<><div className="bill-row">උප එකතුව<span>{fmt(d.subtotal)}</span></div><div className="bill-row">වට්ටම<span>−{fmt(d.discount)}</span></div></>}
@@ -387,7 +388,22 @@ function networkMode(value){
 const admin=d.me.role==='ADMIN',t=(en,s)=>si?s:en
 const label=v=>si&&words[v]||v;const [page,go]=state(admin?5:0),[draft,setDraft]=state<any>(d.draft),[q,search]=state(''),[cat,category]=state(''),[selected,select]=state(0),[index,highlight]=state(0),[modal,open]=state<any>(null),[form,set]=state<any>({}),[from,since]=state(day(Date.now())),[to,until]=state(day(Date.now())),[busy,wait]=state(false)
 const input=useRef<HTMLInputElement>(null),scan=useRef<HTMLInputElement>(null),buffer=useRef(''),clock=useRef(0),saving=useRef(false)
-const {products,history,me}=d,lines=(draft.lines||[]).filter(l=>products.some(p=>p.id===l.id)),cart=lines.map(l=>({...products.find(p=>p.id===l.id),...l})),item=cart[selected],subtotal=sum(cart,p=>round(p.count*p.price)),total=round(subtotal-(draft.discount||0))
+const billList=useRef<HTMLDivElement>(null),scrollTarget=useRef('')
+const lineTotal=p=>round(round(p.price-(p.unitDiscount||0))*p.count)
+const {products,history,me}=d,lines=(draft.lines||[]).filter(l=>products.some(p=>p.id===l.id)),cart=lines.map(l=>({...products.find(p=>p.id===l.id),...l})),item=cart[selected],subtotal=sum(cart,lineTotal),total=round(subtotal-(draft.discount||0))
+React.useLayoutEffect(()=>{
+ const list=billList.current
+ if(!list||!scrollTarget.current)return
+ const index=cart.findIndex(p=>p.id===scrollTarget.current)
+ scrollTarget.current=''
+ const row=list.children[index]
+ if(!row)return
+ if(index===cart.length-1)list.scrollTop=list.scrollHeight
+ else{
+  const bounds=list.getBoundingClientRect(),box=row.getBoundingClientRect()
+  if(box.top<bounds.top||box.bottom>bounds.bottom)list.scrollTop+=box.top-bounds.top-(bounds.height-box.height)/2
+ }
+},[draft])
 const path=i=>{go(i);open(null);search('');highlight(0);category('');buffer.current=''}
 const show=(title,v={})=>{set(v);open(title);buffer.current=''}
 const change=(key,v)=>set(f=>({...f,[key]:v}))
@@ -400,7 +416,8 @@ const active=products.filter(p=>!p.disabled),visible=active.filter(p=>(!cat||p.c
 function put(p,n,replace=false){
 const idx=lines.findIndex(l=>l.id===p.id),count=Math.round((n+(!replace&&idx>=0?lines[idx].count:0))*1000)/1000
 if(!Number.isFinite(count)||count<0||count>=1e8||p.unit==='Each'&&!Number.isInteger(count))return notice('Check quantity')
-const next=lines.slice();if(idx<0)next.push({id:p.id,count});else if(!count)next.splice(idx,1);else next[idx]={id:p.id,count}
+const next=lines.slice();if(idx<0)next.push({id:p.id,count});else if(!count)next.splice(idx,1);else next[idx]={...lines[idx],count}
+if(count)scrollTarget.current=p.id
 saveDraft({lines:next,discount:0});select(Math.max(0,idx<0?next.length-1:Math.min(next.length-1,idx)));open(null)
 }
 function edit(p,replace=true){if(p)show(p.unit==='Each'?'Quantity':p.unit==='kg'?'Weight':'Volume',{p,replace,value:'',unit:p.unit==='kg'?'g':p.unit==='L'?'ml':'Each'})}
@@ -437,9 +454,22 @@ const invalidPayment=!Number.isFinite(received)||received<0||round(received)!==r
  (isCredit&&(!draft.customerId||creditDue<=0))
 function finish(print){
 if(invalidPayment)return notice(isCredit&&!draft.customerId?'Select a customer for credit':'Check the amount received')
-if(!admin&&draft.discount&&form.approval?.length!==6){if(form.confirm)notice('Enter a six-digit administrator PIN');return change('confirm',true)}
+if(!admin&&(draft.discount||lines.some(l=>l.unitDiscount))&&form.approval?.length!==6){if(form.confirm)notice('Enter a six-digit administrator PIN');return change('confirm',true)}
 send('sale',{...draft,total,method:form.method,received,cash,request:form.request,approval:form.approval},print)}
+const target=modal==='Item discount'?cart.find(p=>p.id===form.lineId):null
+const reduction=target?(form.percent?round(target.price*Number(form.value)/100):Number(form.value)):0
+function applyItemDiscount(amount){
+ if(!target||!Number.isFinite(amount)||amount<0||amount!==round(amount)||amount>=target.price)return notice('Discount must be less than the unit price. Use up to two decimal places.')
+ const next=lines.map(l=>l.id===target.id?{...l,unitDiscount:amount}:l)
+ const net=round(subtotal-lineTotal(target)+lineTotal({...target,unitDiscount:amount}))
+ if(net<=(draft.discount||0))return notice('Reduce the bill discount first.')
+ saveDraft({lines:next});open(null)
+}
 function confirm(){
+if(modal==='Item discount'){
+ if(!form.value||!Number.isFinite(+form.value)||round(+form.value)!==+form.value)return notice('Enter a discount with up to two decimal places.')
+ return applyItemDiscount(reduction)
+}
 if(modal==='Payment')return finish(true)
 if(modal==='Discount'){if(+form.value>=0&&+form.value<subtotal){saveDraft({discount:+form.value});open(null)}return}
 if(form.p&&+form.value>0)put(form.p,Number(form.value)/(['g','ml'].includes(form.unit)?1000:1),form.replace)
@@ -502,7 +532,7 @@ if(k==='F6'||e.ctrlKey&&k==='l'){prevent();lock();return}
 if(k==='Escape'){prevent();if(modal)open(null);else{path(0);focus.blur()}return}
 if(modal){
 if(modal==='Receipt'&&k==='F10'){prevent();directPrint(form.sale,form.copy??false)}
-if(['Payment','Quantity','Weight','Volume','Discount'].includes(modal)){
+if(['Payment','Quantity','Weight','Volume','Discount','Item discount'].includes(modal)){
 if(focus.tagName==='SELECT'&&k==='Enter')return
 if(/^[\d.]$/.test(k)||k==='Backspace'){prevent();press(k==='Backspace'?'←':k)}
 if(k==='F10'||k==='Enter'){prevent();confirm()}}
@@ -544,9 +574,10 @@ function sumReturned(e,p){return history.filter(r=>r.data.original===e.id).reduc
 const salesTable=arr=>table(['Invoice','Date','Cashier','Method','Total',''],arr.map(e=>[e.data.invoice,date(e.time),e.name,e.data.method,rs(e.data.total),<div className="row"><button onClick={()=>show('Receipt',{sale:e,copy:true})}>Receipt</button><button onClick={()=>directPrint(e)}>Print</button>{Object.values(returns(e)).every(n=>n===0)?'Returned':e.data.provisional?'Pending sync':e.register!==d.reg?'Original register only':<button onClick={()=>show('Refund',{id:e.id,counts:returns(e),request:crypto.randomUUID()})}>Refund</button>}</div>]))
 const low=products.filter(p=>p.qty<=p.min)
 const person=(type)=>show(type,{name:'',phone:''})
-const reportRows=d.staff?.map(u=>{const list=bills.filter(e=>e.actor===u.id),n=list.filter(e=>e.type==='sale').length;return [u.name,n,net(v=>v.total,list),net(v=>v.cash,list),net(v=>v.total-v.cash-(v.credit||0),list),net(v=>v.discount,list),list.length-n,n?round(net(v=>v.total,list)/n):0]})
+const discounts=v=>round((v.discount||0)+sum(v.items,p=>p.unitDiscount?round(round(p.originalPrice*p.count)-p.sum):0))
+const reportRows=d.staff?.map(u=>{const list=bills.filter(e=>e.actor===u.id),n=list.filter(e=>e.type==='sale').length;return [u.name,n,net(v=>v.total,list),net(v=>v.cash,list),net(v=>v.total-v.cash-(v.credit||0),list),net(discounts,list),list.length-n,n?round(net(v=>v.total,list)/n):0]})
 const nBills=bills.filter(e=>e.type==='sale').length
-const details=[['Credit issued (net)',rs(net(v=>v.credit||0))],['Invoices',nBills],['Average bill',rs(nBills?sales/nBills:0)],['Cash',rs(net(v=>v.cash))],['Card',rs(net(v=>['Split','Card'].includes(v.method)?v.total-v.cash:0))],['Bank / QR',rs(net(v=>['Bank transfer','Bank Transfer','QR'].includes(v.method)?v.total:0))],['Discounts',rs(net(v=>v.discount))],['Returns',rs(sum(bills.filter(e=>e.type==='refund'),e=>e.data.total))],['Expenses',rs(expenses)]]
+const details=[['Credit issued (net)',rs(net(v=>v.credit||0))],['Invoices',nBills],['Average bill',rs(nBills?sales/nBills:0)],['Cash',rs(net(v=>v.cash))],['Card',rs(net(v=>['Split','Card'].includes(v.method)?v.total-v.cash:0))],['Bank / QR',rs(net(v=>['Bank transfer','Bank Transfer','QR'].includes(v.method)?v.total:0))],['Discounts',rs(net(discounts))],['Returns',rs(sum(bills.filter(e=>e.type==='refund'),e=>e.data.total))],['Expenses',rs(expenses)]]
 const headers=['Staff','Bills','Net sales','Cash','Other','Discounts','Refunds','Average']
 return <div className="app"><nav><ShoppingBasket color="#c4f479"/>{nav.map(([name,Icon],i)=>(admin||i<5)&&<button key={name} title={navName(i)} aria-label={navName(i)} className={page===i?'on':''} onClick={()=>path(i)}><Icon/></button>)}<div style={{flex:1}}/><button title="Shortcuts" onClick={()=>show('Shortcuts')}><Keyboard/></button><button title="Lock F6" onClick={lock}><LockKeyhole/></button></nav>
 <div className="workspace"><header><h2>{page===0?t('Create Transaction','නව විකිණීම'):navName(page)}</h2><Status info={d}/>{d.hosted&&!localLogin&&<button className="offline-action" onClick={()=>networkMode(!paused)}>{paused?'Go online':'Work offline'}</button>}<button aria-label="Printer settings" title="Printer settings" onClick={()=>show('Printer')}><Printer/></button><button onClick={toggle}><Languages/>{si?'EN':'සිං'}</button><button onClick={lock}>{me.name}<LockKeyhole/></button></header>
@@ -562,7 +593,10 @@ return <div className="app"><nav><ShoppingBasket color="#c4f479"/>{nav.map(([nam
 <div className="row scroll">{['',...new Set<string>(active.map(p=>p.category))].map(c=><button className={c===cat?'chosen':''} key={c} onClick={()=>{category(c);search('');highlight(0)}}>{label(c)||t('All products','සියලු භාණ්ඩ')}{c===cat&&<b>{visible.length}</b>}</button>)}</div>
 <div className="cards">{visible.map((p,i)=><button key={p.id} title={[p.name,p.si,rs(p.price)+' / '+p.unit,p.qty+' '+t('in stock','තොගයේ')].join(' · ')} className={'product '+(q&&i===index?'chosen':'')} onClick={()=>add(p)}><div className="image">{p.image?<img src={p.image} onError={e=>{if(!e.currentTarget.src.endsWith('/icon.svg'))e.currentTarget.src='/icon.svg'}}/>:<ShoppingBasket size={52}/>}<small className={p.qty<=p.min?'low':''}>{p.qty}</small></div><strong>{si?p.si:p.name}</strong><span>{si?p.name:p.si}</span><b>{rs(p.price)}{p.unit!=='Each'&&' / '+p.unit}</b><div><Plus/>{t('Add to cart','එකතු කරන්න')}</div></button>)}</div>{!visible.length&&<p>{products.length?'No matching products':'Add products in Products to start selling.'}</p>}</section>
 <section className="cart"><div className="row"><h3>{t('Transaction details','බිල්පත')}</h3><b>{cart.length}</b><button disabled={!cart.length} onClick={hold}><PauseCircle/>{t('Hold','රඳවන්න')}</button></div><button onClick={()=>show('Customer')}><UserPlus/>{draft.customer||t('Add customer','පාරිභෝගිකයා')}<ChevronRight/></button>
-<div className="items">{!cart.length?<center><ShoppingBag size={32}/><h4>{t('Your sale is empty','භාණ්ඩ නැත')}</h4>{t('Scan a barcode or tap any item to ring up a sale','බාර්කෝඩය කියවන්න හෝ භාණ්ඩයක් තෝරන්න')}</center>:cart.map((p,i)=><section key={p.id} onClick={()=>select(i)} className={i===selected?'chosen':''}><div className="spread">{si?p.si:p.name}<strong>{rs(round(p.price*p.count))}</strong></div><div className="row"><button onClick={()=>put(p,Math.max(0,p.count-1),true)}><Minus/></button><button onClick={()=>edit(p)}>{p.count} {p.unit}</button><button onClick={()=>put(p,1)}><Plus/></button><button onClick={e=>{e.stopPropagation();put(p,0,true)}}><Trash2/></button></div></section>)}</div>
+<div className="items" ref={billList}>{!cart.length?<center><ShoppingBag size={32}/><h4>{t('Your sale is empty','භාණ්ඩ නැත')}</h4>{t('Scan a barcode or tap any item to ring up a sale','බාර්කෝඩය කියවන්න හෝ භාණ්ඩයක් තෝරන්න')}</center>:cart.map((p,i)=><section key={p.id} onClick={()=>select(i)} className={i===selected?'chosen':''}><div className="spread">{si?p.si:p.name}<strong>{rs(lineTotal(p))}</strong></div>
+<button className={'line-off'+(p.unitDiscount?' applied':'')} onClick={()=>show('Item discount',{lineId:p.id,value:'',percent:false})}>
+{p.unitDiscount?'−'+rs(p.unitDiscount)+' / '+p.unit+' · '+t('Edit discount','වට්ටම වෙනස් කරන්න'):t('Item discount','භාණ්ඩ වට්ටම')}</button>
+<div className="row"><button onClick={()=>put(p,Math.max(0,p.count-1),true)}><Minus/></button><button onClick={()=>edit(p)}>{p.count} {p.unit}</button><button onClick={()=>put(p,1)}><Plus/></button><button onClick={e=>{e.stopPropagation();put(p,0,true)}}><Trash2/></button></div></section>)}</div>
 <section><div className="spread">{t('Subtotal','උප එකතුව')}<span>{rs(subtotal)}</span></div><button disabled={!cart.length} onClick={()=>show('Discount',{value:''})}>{t('Discount','වට්ටම')} {rs(draft.discount||0)}</button><h3 className="spread">{t('Total','එකතුව')}<span>{rs(total)}</span></h3></section><button disabled={!total} className="primary" onClick={pay}>{t('Review & pay','ගෙවන්න')} · F9 <ArrowRight/></button></section></div>:
 <div className="panel">
 {page===1&&table(['Cashier','Held at','Items','Customer',''],d.held.map(h=>[h.name,date(h.time),h.data.lines.length,h.data.customer,<div className="row">{me.id===h.actor&&<button onClick={async()=>{if(cart.length&&!await hold())return;send('resume',{id:h.id})}}>Resume</button>}{admin&&<button onClick={()=>show('Transfer',{id:h.id})}>Transfer</button>}</div>]))}
@@ -636,7 +670,15 @@ return <div className="app"><nav><ShoppingBasket color="#c4f479"/>{nav.map(([nam
 </div>}</div>
 {printJob&&<div className="print-job" data-narrow={!desktop&&paper==='384'}><Receipt {...printJob}/></div>}
 {modal&&!printJob&&<div className={modal==='Product'?'shade pd-shade':'shade'}><div className="dialog" role="dialog" ><div className="spread"><h2>{modal==='Product'?(form.id?t('Edit product','භාණ්ඩය සංස්කරණය') : t('New product','නව භාණ්ඩයක්')):label(modal)}</h2><button aria-label="Close" onClick={()=>open(null)}><X/></button></div>
-{modal==='Choose variation'?<>
+{modal==='Item discount'?target?<div className="item-off">
+ <b>{si?target.si:target.name}</b>
+ <div className="spread"><span>{rs(target.price)} / {target.unit}</span><span>× {target.count}</span></div>
+ <div className="row">{[false,true].map(percent=><button key={String(percent)} className={form.percent===percent?'green':''} onClick={()=>set({...form,percent,value:''})}>{percent?'Percent (%)':'Rs. / '+target.unit}</button>)}</div>
+ <div className="amount">{form.value||0}{form.percent?'%':' Rs.'}</div>
+ <div className="spread"><span>{t('Line total','එකතුව')}</span><b>{reduction<target.price?rs(lineTotal({...target,unitDiscount:reduction})):'—'}</b></div>
+ <Pad press={press}/>
+ <div className="row">{!!target.unitDiscount&&<button onClick={()=>applyItemDiscount(0)}>Remove discount</button>}<button className="primary" onClick={confirm}>{t('Apply discount','වට්ටම යොදන්න')}</button></div>
+</div>:<p>Item unavailable</p>:modal==='Choose variation'?<>
  <p><ScanLine size={16}/> {form.barcode}</p>
  <div className="variant-list">{active.filter(p=>p.barcode===form.barcode).map(p=>
   <button key={p.id} onClick={()=>add(p)}><span>{si?p.si:p.name}<small>{p.qty} {p.unit} in stock</small></span><strong>{rs(p.price)}{p.unit!=='Each'?' / '+p.unit:''}</strong></button>)}</div>

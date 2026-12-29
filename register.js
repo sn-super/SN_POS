@@ -296,14 +296,17 @@ if(a==='lock'){sessions.delete(token);record('lock',{},u);return res.json({})}
 if(a==='sync'){check(admin);await sync();return res.json({})}
 if(a==='backup'){check(admin);if(desktop)return res.json({saved:await db.backup()});return res.type('application/octet-stream').send(db.serialize())}
 let approval
-if(!admin&&(a==='refund'||a==='sale'&&b.discount)){
+if(!admin&&(a==='refund'||a==='sale'&&(b.discount||b.lines?.some(l=>l.unitDiscount)))){
  approval=byPin(b.approval)
  check(approval.role==='ADMIN','Administrator PIN required')
 }
 let result
 try{result=db.transaction(()=>{
 const write=(type,data,id)=>record(type,data,u,id)
-const draft=()=>({lines:b.lines.map(l=>{check(catalog.has(l.id));return {id:l.id,count:number(l.count,0.001)}}),customer:String(b.customer||''),customerId:b.customerId||'',discount:number(b.discount||0)})
+const draft=()=>({lines:b.lines.map(l=>{const p=catalog.get(l.id);check(p)
+ const unitDiscount=number(l.unitDiscount??0)
+ check(unitDiscount===money(unitDiscount)&&(!unitDiscount||unitDiscount<p.price),'Check item discount')
+ return {id:l.id,count:number(l.count,0.001),...(unitDiscount?{unitDiscount}:{})}}),customer:String(b.customer||''),customerId:b.customerId||'',discount:number(b.discount||0)})
 if(a==='draft'||a==='hold'){
 const v=draft()
 if(a==='draft')db.prepare("delete from events where json_extract(payload,'$.type')='draft' and json_extract(payload,'$.actor')=?").run(u.id)
@@ -349,10 +352,10 @@ return event(write(a,{invoice:source.invoice,method:source.method,original:b.id,
 }
 const {lines,customer,customerId,discount}=draft();check(discount===money(discount),'Use at most two decimal places')
 check(lines.length&&new Set(lines.map(l=>l.id)).size===lines.length,'Invalid cart')
-const items=lines.map(({id,count})=>{
+const items=lines.map(({id,count,unitDiscount=0})=>{
 const p=catalog.get(id);check(!p.disabled&&quantity(count)===count&&(p.unit!=='Each'||Number.isInteger(count)),'Invalid quantity')
-const {name,si,category,unit,price,mrp,cost}=p
-return {id,name,si,category,unit,price,mrp,cost,count,sum:money(price*count)}
+const {name,si,category,unit,mrp,cost}=p,price=money(p.price-unitDiscount)
+return {id,name,si,category,unit,price,mrp,cost,count,sum:money(price*count),...(unitDiscount?{unitDiscount,originalPrice:p.price}:{})}
 })
 const sum=f=>money(items.reduce((n,p)=>n+f(p),0))
 const subtotal=sum(p=>p.sum),total=money(subtotal-discount),savings=money(sum(p=>money(p.mrp*p.count))-total)

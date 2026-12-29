@@ -22,3 +22,8 @@
 .variant-list button:hover{background:#eefbdd;border-color:#9aca67}
 .variant-list small{display:block;font-size:12px;color:#657060;margin-top:5px}
 .variant-list strong{white-space:nowrap}
+.cart .items section{flex:none;position:relative}
+.cart .items section .line-off{justify-self:start;border:1px dashed #bcc9bc;font-size:12px;min-height:28px;padding:3px 10px;color:#395239}
+.cart .items section .line-off.applied{border:1px solid #d2eabb;background:#edfadd;color:#25581d}
+.item-off{display:grid;gap:12px}.item-off>.row>button{flex:1;border-radius:12px}
+.item-off .amount{font-size:24px;text-align:right}
