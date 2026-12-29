@@ -1,15 +1,14 @@
 import html2canvas from 'html2canvas'
-let device:any
+const identity=d=>JSON.stringify([d.vendorId,d.productId,d.serialNumber||''])
 export async function choosePrinter(){
  const usb=(navigator as any).usb
- if(!usb)throw Error('USB access is unavailable. Use Chrome on Android or select system printing.')
+ if(!usb)throw Error('USB access is unavailable. Use Chrome with USB OTG.')
  const selected=await usb.requestDevice({filters:[{classCode:7},{vendorId:0x0483},{vendorId:0x1fc9},{vendorId:0x0456},{vendorId:0x0fe6},{vendorId:0x0416}]})
- device=null
  try{
   await openPrinter(selected)
  }finally{await selected.close().catch(()=>{})}
- device=selected
- localStorage.usbPrinter=JSON.stringify([selected.vendorId,selected.productId,selected.serialNumber||''])
+ localStorage.usbPrinter=identity(selected)
+ localStorage.usbPrinterName=selected.productName||'USB printer'
  return selected.productName||'USB printer'
 }
 async function openPrinter(printer:any){
@@ -17,19 +16,19 @@ async function openPrinter(printer:any){
   await printer.open()
   if(!printer.configuration)await printer.selectConfiguration(printer.configurations[0].configurationValue)
  }catch{
-  throw Error('Cannot open the USB printer. On Windows choose System printer and use the Xprinter driver. On Android check USB permission and the OTG cable.')
+  throw Error('Cannot open the USB printer. Check the OTG cable and USB permission. A Windows driver may already control this device.')
  }
  const candidates=printer.configuration.interfaces.flatMap(i=>
   (i.alternates?.length?i.alternates:[i.alternate]).map(alt=>({i,alt,ep:alt.endpoints.find(e=>e.direction==='out'&&e.type==='bulk')}))
  ).filter(c=>c.ep)
  const port=candidates.find(c=>c.alt.interfaceClass===7)||candidates.find(c=>c.alt.interfaceClass===255)
- if(!port)throw Error('This device has no supported USB printer output. Choose System printer.')
+ if(!port)throw Error('This device has no supported USB printer output.')
  try{
   await printer.claimInterface(port.i.interfaceNumber)
   if(port.alt.alternateSetting!==port.i.alternate.alternateSetting)
    await printer.selectAlternateInterface(port.i.interfaceNumber,port.alt.alternateSetting)
  }catch{
-  throw Error('Could not claim the USB interface. If Windows has a printer driver, use System printer. Otherwise close other apps using the printer and reconnect.')
+  throw Error('Could not claim the USB interface. Close other apps using the printer. Windows drivers can block direct USB access.')
  }
  return port.ep
 }
@@ -46,13 +45,17 @@ export function raster(image:ImageData){
 }
 export async function printUsb(receipt:HTMLElement){
  const usb=(navigator as any).usb
- if(!usb)throw Error('Use Chrome with USB support or select system printing.')
- if(!device)device=(await usb.getDevices()).find(d=>JSON.stringify([d.vendorId,d.productId,d.serialNumber||''])===localStorage.usbPrinter)
- if(!device)throw Error('Reconnect the printer in Printer settings.')
+ if(!usb)throw Error('Direct printing needs Chrome with USB support.')
+ if(!localStorage.usbPrinter)throw Error('Select Connect USB printer in Printer settings.')
+ const matches=(await usb.getDevices()).filter(d=>identity(d)===localStorage.usbPrinter)
+ if(!matches.length)throw Error('Reconnect the Xprinter in Printer settings.')
+ if(matches.length>1)throw Error('Disconnect the duplicate USB printer before printing.')
+ const device=matches[0]
  const width=Number(localStorage.paperDots)===384?384:576
  const canvas=await html2canvas(receipt,{scale:width/receipt.getBoundingClientRect().width,backgroundColor:'#fff',logging:false,
-  onclone:doc=>{const box=doc.querySelector<HTMLElement>('.print-job');if(box)Object.assign(box.style,{position:'static',width:'80mm'})}})
- const ctx=canvas.getContext('2d')!
+  onclone:doc=>{const box=doc.querySelector<HTMLElement>('.print-job');if(box)Object.assign(box.style,{position:'absolute',left:'0',top:'0',width:'80mm'})}})
+ const ctx=canvas.getContext('2d')
+ if(!ctx||!canvas.height||!canvas.width)throw Error('Receipt could not be rendered.')
  try{
   const ep=await openPrinter(device)
   async function send(data:Uint8Array){
@@ -64,5 +67,6 @@ export async function printUsb(receipt:HTMLElement){
    await send(raster(ctx.getImageData(0,y,width,Math.min(64,canvas.height-y))))
   }
   await send(new Uint8Array([27,100,5,29,86,66,0]))
- }finally{await device.close().catch(()=>{});device=null}
+ }finally{await device.close().catch(()=>{})}
 }
+

@@ -435,28 +435,32 @@ const [printerList,setPrinterList]=state<any[]>([])
 const [printerName,selectPrinter]=state(localStorage.receiptPrinter||'')
 const readPrinters=()=>desktop.printers().then(setPrinterList).catch(e=>notice(e.message))
 effect(()=>{if(desktop&&modal==='Printer')void readPrinters()},[modal])
-const [mode,setMode]=state(windows?'system':localStorage.printMethod||'system')
+const [failedPrint,setFailedPrint]=state<any>(null)
 const [usbStatus,setUsbStatus]=state('')
 const [connecting,setConnecting]=state(false)
 const [printJob,queuePrint]=state<any>(null)
-function directPrint(sale,copy=true,system=false){
- if(printJob)return
+const printing=useRef(false)
+function directPrint(sale,copy=true){
+ if(printing.current){notice('A receipt is already printing.');return}
+ printing.current=true
  open(null)
- queuePrint({sale,copy,system})
+ queuePrint({sale,copy})
 }
 effect(()=>{
  if(!printJob)return
  let stopped=false
  async function printNow(){
-  await document.fonts.ready
-  await Promise.all(Array.from(document.querySelectorAll<HTMLImageElement>('.print-job img')).map(i=>i.decode().catch(()=>{})))
-  if(stopped)return
   try{
+   await document.fonts.ready
+   await Promise.all(Array.from(document.querySelectorAll<HTMLImageElement>('.print-job img')).map(i=>i.decode().catch(()=>{})))
+   if(stopped)return
    if(desktop)await desktop.print(localStorage.receiptPrinter||'')
-   else if(!windows&&mode==='usb'&&!printJob.system)await printUsb(document.querySelector('.print-job .receipt')!)
-   else window.print()
-  }catch(e){show('Print error',{...printJob,reason:e.message||'Printer unavailable'})}
-  finally{queuePrint(null)}
+   else await printUsb(document.querySelector('.print-job .receipt')!)
+   setFailedPrint(previous=>previous?.sale.data.invoice===printJob.sale.data.invoice?null:previous)
+   notice('Receipt sent · '+printJob.sale.data.invoice)
+  }catch(e){
+   setFailedPrint({...printJob,reason:e.message||'Printer unavailable'})
+  }finally{printing.current=false;queuePrint(null)}
  }
  const id=requestAnimationFrame(()=>void printNow())
  return()=>{stopped=true;cancelAnimationFrame(id)}
@@ -465,16 +469,21 @@ const reprint=()=>{const e=history.findLast(e=>e.type==='sale');if(e)directPrint
 effect(()=>{
 function keys(e){
 const k=e.key,focus=e.target,prevent=()=>e.preventDefault()
+if((e.ctrlKey||e.metaKey)&&k.toLowerCase()==='p'){
+ prevent()
+ if(!e.repeat){if(modal==='Receipt')directPrint(form.sale,form.copy??false);else if(!modal)reprint()}
+ return
+}
 if(k==='F6'||e.ctrlKey&&k==='l'){prevent();lock();return}
 if(k==='Escape'){prevent();if(modal)open(null);else{path(0);focus.blur()}return}
 if(modal){
-if(modal==='Receipt'&&(k==='F10'||e.ctrlKey&&k==='p')){prevent();directPrint(form.sale,form.copy??false)}
+if(modal==='Receipt'&&k==='F10'){prevent();directPrint(form.sale,form.copy??false)}
 if(['Payment','Quantity','Weight','Volume','Discount'].includes(modal)){
 if(focus.tagName==='SELECT'&&k==='Enter')return
 if(/^[\d.]$/.test(k)||k==='Backspace'){prevent();press(k==='Backspace'?'←':k)}
 if(k==='F10'||k==='Enter'){prevent();confirm()}}
 return}
-if(e.ctrlKey&&k==='p'){prevent();reprint();return}
+
 if(k==='F1'){prevent();show('Shortcuts');return}
 if(k==='F2'||e.ctrlKey&&k==='f'){prevent();path(0);setTimeout(()=>input.current?.focus());return}
 if(k==='F3'){prevent();path(0);show('Customer');return}
@@ -517,6 +526,12 @@ const details=[['Credit issued (net)',rs(net(v=>v.credit||0))],['Invoices',nBill
 const headers=['Staff','Bills','Net sales','Cash','Other','Discounts','Refunds','Average']
 return <div className="app"><nav><ShoppingBasket color="#c4f479"/>{nav.map(([name,Icon],i)=>(admin||i<5)&&<button key={name} title={navName(i)} aria-label={navName(i)} className={page===i?'on':''} onClick={()=>path(i)}><Icon/></button>)}<div style={{flex:1}}/><button title="Shortcuts" onClick={()=>show('Shortcuts')}><Keyboard/></button><button title="Lock F6" onClick={lock}><LockKeyhole/></button></nav>
 <div className="workspace"><header><h2>{page===0?t('Create Transaction','නව විකිණීම'):navName(page)}</h2><Status info={d}/>{d.hosted&&!localLogin&&<button className="offline-action" onClick={()=>networkMode(!paused)}>{paused?'Go online':'Work offline'}</button>}<button aria-label="Printer settings" title="Printer settings" onClick={()=>show('Printer')}><Printer/></button><button onClick={toggle}><Languages/>{si?'EN':'සිං'}</button><button onClick={lock}>{me.name}<LockKeyhole/></button></header>
+{failedPrint&&!printJob&&<div className="offline-note print-warning" role="alert">
+ <Printer/><span><b>Check printer · {failedPrint.sale.data.invoice}</b> {failedPrint.reason} Check paper before retrying.</span>
+ <button onClick={()=>show('Printer')}>Printer settings</button>
+ <button onClick={()=>directPrint(failedPrint.sale,failedPrint.copy)}>Retry print</button>
+ <button aria-label="Dismiss printer warning" onClick={()=>setFailedPrint(null)}><X/></button>
+</div>}
 {(d.offline||d.localCount>0)&&<div className="offline-note"><Cloud/>{d.localCount||0} sales on this device · {d.localError||(localLogin?'Sign in online with the same account to sync':d.offline?'Offline · sales saved here until reconnection':'Waiting to sync')}
 {localLogin?<button onClick={lock}>Sign in</button>:<button onClick={()=>networkMode(false)}>{paused?'Go online':'Retry sync'}</button>}</div>}
 {page===0?<div className="sale"><section className="catalog"><div className="row"><label className="search"><Search/><input inputMode="none" ref={input} value={q} placeholder={t('Search products… (F2)','භාණ්ඩ සොයන්න')} onChange={e=>{search(e.target.value);highlight(0);category('')}}/></label><label className="search"><ScanLine/><input inputMode="none" placeholder="Barcode or SKU" ref={scan}/></label><button className="green" onClick={()=>code(scan.current.value)}>Add</button><button onClick={()=>path(1)}><PauseCircle/>{navName(1)}</button></div>
@@ -567,38 +582,22 @@ return <div className="app"><nav><ShoppingBasket color="#c4f479"/>{nav.map(([nam
    {printerList.map(p=><option key={p.name} value={p.name}>{p.label}{p.standard?' (default)':''}</option>)}
   </select></label>
   <button onClick={readPrinters}>Refresh printers</button>
- </div>:windows?<div className="windows-print">
-   <b>Windows system printer · 80 mm</b>
-   <p>Use the installed Xprinter driver. Windows manages the USB connection.</p>
-   <ol>
-    <li>Set your Xprinter as the default printer in Windows.</li>
-    <li>Open this POS in a normal Chrome window and print a test slip. Select the Xprinter as the destination.</li>
-    <li>Choose 80 mm roll paper, 100% scale and no margins. Turn off headers and footers.</li>
-   </ol>
-   <a href="ms-settings:printers">Open Windows printer settings</a>
-  </div>:<>
-  <label>Print method<select value={mode} onChange={e=>{localStorage.printMethod=e.target.value;setMode(e.target.value);setUsbStatus('')}}>
-   <option value="system">System printer</option><option value="usb">Direct USB · ESC/POS</option>
-  </select></label>
-  {mode==='usb'?<>
-   <p>Use Chrome with an OTG cable. Select your ESC/POS printer and allow USB access.</p>
+ </div>:<>
+   <b>Direct USB · ESC/POS</b>
+   <p>{windows?'Choose the Xprinter if it is available to Chrome over USB. If the Windows driver controls the printer, use the Windows POS for direct driver printing.':'Connect your Xprinter with a USB OTG cable. In Chrome, select the printer and allow USB access.'}</p>
+   <p>Print sends the receipt straight to the paired printer. No browser preview.</p>
    <select aria-label="Paper width" defaultValue={localStorage.paperDots||'576'} onChange={e=>localStorage.paperDots=e.target.value}><option value="576">80 mm · 576 dots</option><option value="384">58 mm · 384 dots</option></select>
    <button disabled={connecting} onClick={async()=>{
     setConnecting(true);setUsbStatus('')
     try{setUsbStatus('USB connection verified · '+await choosePrinter())}
-    catch(e){setUsbStatus(e.name==='NotFoundError'?'No printer selected. Check the USB cable and printer power.':e.message)}
+    catch(e){setUsbStatus(e.name==='NotFoundError'?'No printer selected. Check power, USB access and the cable.':e.message)}
     finally{setConnecting(false)}
    }}>{connecting?'Checking USB…':'Connect USB printer'}</button>
    {usbStatus&&<p role="status">{usbStatus}</p>}
-  </>:<p>Choose your printer in the system dialog. Android requires a compatible print service or Direct USB.</p>}
+  {!usbStatus&&localStorage.usbPrinter&&<p>Saved printer · {localStorage.usbPrinterName||'USB printer'}</p>}
  </>}
  <button className="primary" disabled={connecting} onClick={()=>directPrint({time:Date.now(),name:me.name,data:{invoice:'TEST-001',store:d.settings,customer:'PRINT TEST · NO SALE',method:'Cash',items:[{id:'test',name:'Xprinter test',count:1,unit:'Each',price:0,sum:0}],total:0,received:0,cash:0}},false)}><Printer/>Print test slip</button>
  <button onClick={reprint} disabled={!saleList.length}>Reprint last sale</button>
-</>:modal==='Print error'?<>
- <p role="alert">{form.reason}</p><b>Invoice {form.sale.data.invoice}</b>
- <p>{windows?'Check the Windows print queue and selected destination before retrying.':'Check the paper before retrying.'} Reprinting does not create a new sale.</p>
- <button className="primary" onClick={()=>directPrint(form.sale,form.copy,true)}>{desktop?'Retry print':'Use system printer'}</button>
- <button onClick={()=>show('Printer')}>Printer settings</button>
 </>:
 modal==='Receipt'?<><Receipt {...form}/><button className="primary" onClick={()=>directPrint(form.sale,form.copy??false)}><Printer/>{t('Print receipt','බිල්පත මුද්‍රණය කරන්න')}</button><button onClick={()=>path(0)}>{t('Back to sale','විකිණීමට ආපසු')}</button></>:modal==='Customer'?<><button onClick={()=>{saveDraft({customer:'',customerId:''});open(null)}}>Walk-in customer</button>{d.customers.map((c,i)=><button key={i} onClick={()=>{saveDraft({customer:c.name,customerId:c.id});open(null)}}>{c.name} · {c.phone}</button>)}<button onClick={()=>person('Customer details')}>New customer</button></>:modal==='Shortcuts'?table(['Key','Action'],[['F2','Search'],['F3','Customer'],['F4 / F5','Quantity / weight'],['F6','Lock'],['F7 / F8','Hold / retrieve'],['F9 / F10','Payment / print'],['F11 / F12','Fullscreen / POS'],['Ctrl + P','Last receipt'],['+ / − / Delete','Edit selected line'],['Esc','Back']]):
 modal==='Payment'?<>
