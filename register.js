@@ -2,7 +2,7 @@ import {randomUUID as uuid,randomBytes,scryptSync,timingSafeEqual,createHmac,cre
 import {Buffer} from 'node:buffer'
 
 // Both runtimes use the same event log, inventory rules and checkout transactions.
-export function createRegister({db,env,reg,dev=false,key,cloud,auth,sample,seed,hosted=false}){
+export function createRegister({db,env,reg,dev=false,key,cloud,auth,sample,seed,hosted=false,desktop=false}){
 db.exec('create table if not exists events(id text primary key, payload text, synced integer default 0);create table if not exists meta(k text primary key,v text)')
 const get=k=>db.prepare('select v from meta where k=?').get(k)?.v,set=(k,v)=>db.prepare('insert or replace into meta values(?,?)').run(k,String(v))
 const secret=()=>randomBytes(32).toString('hex')
@@ -61,9 +61,66 @@ settings={name:'SN Super Mart',address:'',phone:'',email:'',footer:'අප ස�
 for(const row of db.prepare('select payload from events order by rowid').iterate())apply(JSON.parse(row.payload))
 }
 replay()
+
+// Only a register explicitly enrolled by the shop administrator may replicate.
+// Passwords, staff PINs, approval logs, drafts and held carts stay on their own device.
+const shared=new Set(['product','customer','supplier','settings','sale','refund','purchase','count','adjust','stocktake','expense','deposit','withdraw','open','close'])
+const deviceHash=value=>createHmac('sha256',key).update('terminal:'+value).digest('hex')
+function pair(b){
+ check(typeof b.terminal==='string'&&/^[a-f0-9-]{36}$/.test(b.terminal)&&typeof b.deviceKey==='string'&&/^[a-f0-9]{64}$/.test(b.deviceKey))
+ check(!revoked.has(b.terminal)&&b.terminal!==device)
+ const previous=devices.get(b.terminal)
+ if(previous){
+  check(get('terminal:'+b.terminal)===deviceHash(b.deviceKey))
+  return {register:previous.register}
+ }
+ let n=2
+ while([...devices.values()].some(d=>d.register==='REG-'+String(n).padStart(2,'0')))n++
+ const label='REG-'+String(n).padStart(2,'0')
+ db.transaction(()=>{
+  set('terminal:'+b.terminal,deviceHash(b.deviceKey))
+  record('enroll',{device:b.terminal,register:label,name:'Windows '+label})
+ })()
+ return {register:label}
+}
+function replicate(b,credential){
+ const id=b.terminal
+ check(typeof id==='string'&&devices.has(id)&&id!==device&&typeof credential==='string'&&credential.length===64)
+ const expected=get('terminal:'+id)
+ check(expected&&timingSafeEqual(Buffer.from(expected),Buffer.from(deviceHash(credential))))
+ check(!revoked.has(id),'Register revoked')
+ const label=devices.get(id).register
+ check(b.label===label&&Number.isSafeInteger(b.after_seq)&&b.after_seq>=0&&Array.isArray(b.batch)&&b.batch.length<=25)
+ // Apply trusted terminal events under their original IDs. A retried batch is idempotent.
+ try{
+  db.transaction(()=>{
+   for(const e of b.batch){
+    check(e&&shared.has(e.type)&&e.device===id&&e.register===label&&typeof e.id==='string'&&/^[a-f0-9-]{36}$/.test(e.id))
+    check(typeof e.actor==='string'&&typeof e.name==='string'&&Number.isSafeInteger(e.time)&&e.data&&typeof e.data==='object')
+    const d=e.data
+    if(e.type==='sale'||e.type==='refund'){
+     check(typeof d.invoice==='string'&&d.invoice.startsWith(label.replace('-','')+'-')&&Array.isArray(d.items)&&d.items.length)
+     for(const line of d.items)check(catalog.has(line.id)&&Number.isFinite(line.count)&&line.count>0)
+     check(Number.isFinite(d.total)&&Number.isFinite(d.cash))
+    }
+    if(e.type==='product'){
+     valid(d.name);valid(d.id);valid(d.barcode);number(d.price);number(d.cost);number(d.mrp)
+     check(![...catalog.values()].some(p=>p.id!==d.id&&p.barcode===d.barcode),'Another product has this barcode')
+    }
+    if(e.type==='settings')check(valid(d.name)&&Number.isFinite(d.minutes))
+    if(['count','purchase','adjust'].includes(e.type))check(catalog.has(d.id)&&Number.isFinite(d.delta))
+    if(e.type==='stocktake')check(Array.isArray(d.rows)&&d.rows.every(p=>catalog.has(p.id)&&Number.isFinite(p.delta)))
+    if(db.prepare('insert or ignore into events values(?,?,1)').run(e.id,JSON.stringify(e)).changes)apply(e)
+   }
+  })()
+ }catch(err){replay();throw err}
+ const rows=db.prepare('select rowid as seq,payload from events where rowid>? order by rowid limit 25').all(b.after_seq)
+ const changes=rows.map(({seq,payload})=>({seq,payload:JSON.parse(payload)})).filter(r=>shared.has(r.payload.type))
+ return {changes,cursor:rows.at(-1)?.seq??b.after_seq,more:rows.length===25,devices:[...devices.values()].map(d=>({...d,revoked:revoked.has(d.device)}))}
+}
 function record(type,data,user={id:'system',name:'System'},id=uuid()){
 const e={id,type,data,actor:user.id,name:user.name,time:Date.now(),register:reg,device}
-db.prepare('insert into events values(?,?,?)').run(id,JSON.stringify(e),hosted||type==='draft'?1:0)
+db.prepare('insert into events values(?,?,?)').run(id,JSON.stringify(e),hosted||type==='draft'||desktop&&!shared.has(type)?1:0)
 apply(e);return e
 }
 function enroll(){
@@ -83,7 +140,7 @@ if(!cloud||busy||(!initial&&!get('ready')))return
 busy=true
 try{
 do{
-const rows=db.prepare('select payload from events where synced=0 order by rowid limit 50').all().map(r=>JSON.parse(r.payload))
+const rows=db.prepare(desktop?'select payload from events where synced=0 order by rowid limit 1':'select payload from events where synced=0 order by rowid limit 50').all().map(r=>JSON.parse(r.payload))
 const {data,error:err}=await cloud.rpc('register_sync',{terminal:device,label:reg,enrolling:initial,batch:rows,after_seq:+get('cursor')||0,waiting:pending()}).abortSignal(AbortSignal.timeout(15000))
 if(err){if(err.message.includes('revoked')){set('disabled',1);sessions.clear()}throw err}
 db.transaction(()=>{
@@ -92,15 +149,20 @@ for(const {payload:e,seq} of data.changes){
 if(db.prepare('insert or ignore into events values(?,?,1)').run(e.id,JSON.stringify(e)).changes)apply(e)
 set('cursor',seq)
 }
+if(desktop)set('cursor',data.cursor)
 set('devices',JSON.stringify(data.devices));set('last',Date.now())
 })()
-if(data.changes.length<200&&!pending())break
+if((desktop?!data.more:data.changes.length<200)&&!pending())break
 }while(true)
 error='';retry=0;next=Date.now()+10000
 }catch(e){replay();error=e.message;next=Date.now()+Math.min(300000,2000*2**retry++);if(initial)throw Error('Enrollment failed. Check cloud settings and register ID.')}
 finally{busy=false}
 }
-if(cloud)setInterval(()=>{if(Date.now()>next)void sync()},2000).unref()
+if(cloud){
+ const interval=setInterval(()=>{if(Date.now()>next)void sync()},2000)
+ interval.unref()
+ if(desktop)db.stopSync=()=>clearInterval(interval)
+}
 function attempt(){
 check(Date.now()>=Number(get('until')||0),'Too many attempts. Please wait and try again.')
 }
@@ -113,14 +175,15 @@ const u=/^\d{6}$/.test(pin)&&[...staff.values()].find(u=>u.active&&matches(pin,u
 if(!u){failure();throw Error('Incorrect PIN. Please try again.')}
 set('fails',0);return u
 }
-const publicInfo=()=>({reg,enrolled:!!get('ready'),background:settings.background,minutes:settings.minutes,hosted,dev,sync:busy?'Syncing':error?'Sync error':'Online'})
+const publicInfo=()=>({reg,enrolled:!!get('ready'),background:settings.background,minutes:settings.minutes,hosted,desktop,dev,sync:busy?'Syncing':error?'Sync error':'Online'})
 return async function handle(req,res){
 const a=req.params.action,b=req.body,token=req.headers.authorization
 try{
 if(a==='info')return res.json(publicInfo())
 check(!get('disabled')&&!revoked.has(device),'Device revoked')
+if(hosted&&a==='terminal-sync')return res.json(replicate(b,token))
 if(a==='login'){
-if(cloud&&b.pin&&get('ready')&&!busy&&Date.now()-Number(get('last')||0)>10000){
+if(!desktop&&cloud&&b.pin&&get('ready')&&!busy&&Date.now()-Number(get('last')||0)>10000){
 await Promise.race([sync(),new Promise(resolve=>setTimeout(resolve,1200))])
 check(!get('disabled')&&!revoked.has(device),'Device revoked')
 }
@@ -128,7 +191,15 @@ attempt()
 let u
 if(b.pin!==undefined){check(get('ready'),'Sign in by email to enroll this register first.');u=byPin(b.pin)}
 else{
-if(hosted){
+if(desktop){
+ if(!get('ready')){
+  check(b.authorize&&typeof b.password==='string'&&b.password.length>=16,'Sign in online with the shop administrator and authorize this register.')
+  await sync(true)
+  db.transaction(()=>{set('adminEmail',valid(b.email));set('adminPassword',hash(b.password));enroll()})()
+ }else if(b.email!==get('adminEmail')||typeof b.password!=='string'||!matches(b.password,get('adminPassword'))){
+  failure();throw Error('Incorrect local administrator email or password.')
+ }
+}else if(hosted){
  const mac=value=>createHmac('sha256',key).update(value).digest()
  if(typeof b.password!=='string'||!timingSafeEqual(mac(b.password),mac(env.ADMIN_PASSWORD))||b.email!==env.ADMIN_EMAIL){
  failure();throw Error('Incorrect email or password.')
@@ -165,13 +236,14 @@ const s=sessions.get(token),u=staff.get(s?.id)
 check(u?.active&&u.updated===s.version&&(!settings.minutes||Date.now()-s.last<settings.minutes*60000),'Session locked')
 if(a!=='state'||b.active)s.last=Date.now()
 const admin=u.role==='ADMIN',own=e=>e.actor===u.id,local=e=>e.register===reg
+if(hosted&&a==='pair-terminal'){check(admin&&s.online&&Date.now()-s.online<300000);return res.json(pair(b))}
 const list=[...catalog.values()]
 const safe=p=>{const copy={...p};if(!admin)delete copy.cost;return copy}
 const event=e=>({...e,data:{...e.data,items:e.data.items?.map(safe)}})
 if(a==='state')return res.json({...publicInfo(),settings,me:{id:u.id,name:u.name,role:u.role},products:list.map(safe),draft:drafts.get(reg+u.id)||{},pendingSales:pendingSales(),held:[...held.values()].filter(e=>local(e)&&(admin||own(e))),customers,history:history.filter(e=>admin||own(e)&&['sale','refund','open','close'].includes(e.type)).map(e=>e.type==='staff'?{...e,data:{name:e.data.name}}:event(e)),pending:pending(),...admin&&{countDraft:JSON.parse(get('countDraft')||'null'),staff:[...staff.values()].map(({id,name,role,active,hash})=>({id,name,role,active,pin:!!hash})),suppliers,error,last:get('last'),devices:JSON.parse(get('devices')||'null')||[...devices.values()],queue:db.prepare('select id from events where synced=0').all()}})
 if(a==='lock'){sessions.delete(token);record('lock',{},u);return res.json({})}
 if(a==='sync'){check(admin);await sync();return res.json({})}
-if(a==='backup'){check(admin);return res.type('application/octet-stream').send(db.serialize())}
+if(a==='backup'){check(admin);if(desktop)return res.json({saved:await db.backup()});return res.type('application/octet-stream').send(db.serialize())}
 let approval
 if(!admin&&(a==='refund'||a==='sale'&&b.discount)){
  approval=byPin(b.approval)
@@ -274,8 +346,8 @@ set('countDraft','null')
 return write(a,{rows,reason:valid(b.reason)},current.id)
 }
 if(a==='staff'||a==='revoke'){
-check(dev||Date.now()-s.online<900000&&(hosted||Date.now()-Number(get('last'))<30000),'Sign in online with admin email first.')
-if(a==='revoke'){check(b.device!==device);return write(a,{device:valid(b.device)})}
+check(dev||Date.now()-s.online<900000&&(desktop||hosted||Date.now()-Number(get('last'))<30000),'Sign in online with admin email first.')
+if(a==='revoke'){check(!desktop,'Revoke a Windows register from the online POS.');check(b.device!==device);return write(a,{device:valid(b.device)})}
 const old=staff.get(b.id)
 if(b.pin)check(/^\d{6}$/.test(b.pin)&&![...staff.values()].some(p=>p.id!==b.id&&matches(b.pin,p.hash)),'Choose a unique six-digit PIN')
 const h=b.pin?hash(b.pin):old?.hash
@@ -308,7 +380,7 @@ return write(a,{id:p.id,name:p.name,delta,before:p.qty,cost:a==='purchase'?numbe
 }
 throw Error('Unknown action')
 })()
-}catch(e){if(hosted)replay();throw e}
+}catch(e){if(hosted||desktop)replay();throw e}
 res.json(result)
 }catch(e){if(e.code?.startsWith('SQLITE'))replay();res.status(400).json({error:e.message})}
 }

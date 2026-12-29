@@ -52,8 +52,28 @@ export class Register extends DurableObject {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url)
+    if (url.pathname==='/windows/SN-POS-Setup.exe'){
+      const asset=name=>env.ASSETS.fetch(new URL('/windows/'+name,url).href)
+      const metadata=await asset('installer.json')
+      if(!metadata.ok)return Response.redirect(new URL('/windows/SN-POS-Windows.zip',url).href,302)
+      const m=await metadata.json()
+      const headers={'Content-Type':'application/octet-stream','Content-Disposition':'attachment; filename="SN-POS-Setup.exe"','Cache-Control':'no-store','Content-Length':String(m.size)}
+      if(request.method==='HEAD')return new Response(null,{headers})
+      const stream=new FixedLengthStream(m.size)
+      ctx.waitUntil((async()=>{
+        try{
+          for(const name of m.parts){
+            const part=await asset(name)
+            if(!part.ok)throw Error('Missing setup component')
+            await part.body.pipeTo(stream.writable,{preventClose:true})
+          }
+          await stream.writable.close()
+        }catch(error){await stream.writable.abort(error)}
+      })())
+      return new Response(stream.readable,{headers})
+    }
     if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(request)
     if (!env.ADMIN_EMAIL || !(env.ADMIN_PASSWORD?.length >= 16) || !(env.PIN_KEY?.length >= 32))
       return fail('Cloudflare administrator secrets are not configured.',503)

@@ -9,7 +9,7 @@
   "scripts": {
     "start": "node --env-file-if-exists=.env server.js",
     "demo-access": "node --env-file-if-exists=.env demo.js --show",
-    "build": "vite build",
+    "build": "vite build && node desktop/build.mjs",
     "test": "node --test test.js",
     "check": "tsc --noEmit --skipLibCheck --jsx react-jsx --target es2022 --moduleResolution bundler --module esnext --strict false main.tsx",
     "lint": "eslint main.tsx server.js seed.js",
@@ -37,6 +37,8 @@
     "typescript": "~5.9.3",
     "typescript-eslint": "^8.50.0",
     "vite": "^7.3.0",
-    "wrangler": "4.76.0"
+    "wrangler": "4.76.0",
+    "sql.js": "1.13.0",
+    "fflate": "0.8.2"
   }
 }

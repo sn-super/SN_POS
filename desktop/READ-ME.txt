@@ -1,0 +1,12 @@
+SN Super Mart POS for Windows 10/11 x64
+
+Close the register before installing an update. If you downloaded a ZIP, extract the entire folder and run Install SN POS.cmd. Setup uses the official Electron runtime, installs for your user and creates a desktop shortcut. No Node installation is required. The build is unsigned.
+
+1. Open SN Super Mart POS. While online, enter your existing web POS administrator email and password, tick the authorization box and sign in. Setup assigns the next register number and imports store data. Check the product counts before billing.
+2. In Staff, set PINs on this PC. They are separate from web PINs. The admin password from activation is checked locally even offline. Changing the web password does not update a paired PC. Protect your Windows account.
+3. Click the printer icon. Choose the installed Xprinter by name and print the test slip. Set 80 mm paper in Windows printing preferences. Print goes directly to the Windows print queue. Check the paper and queue before reprinting.
+4. Each completed transaction is committed locally even without internet. The Sync screen shows pending changes. The app retries while running. Reconnect and check that pending reaches zero before closing the register. Sales, refunds, inventory movements, catalog, customers, suppliers, settings, shift events and expenses sync. Staff PINs, sign-in logs, held bills and drafts stay local. Returns must be made at the original register.
+5. Make regular SQLite backups from Sync. Keep a secure copy of the matching register.config from %APPDATA%\SN-Mart-Register. These files are tied to your Windows user. Do not copy an active database to another register. Before moving PCs, finish syncing, pair a new register, then revoke the retired register from Sync on the web. A revoked offline computer learns about revocation on reconnection.
+6. Test your printer and confirm the first synced bill in the web POS before relying on the system. Avoid simultaneous stock counts and editing the same product on different devices while offline.
+
+Web register https://sn-pos.hello-snsuper.workers.dev

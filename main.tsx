@@ -10,7 +10,8 @@ import '@fontsource/noto-sans-sinhala/400.css'
 import '@fontsource/noto-sans-sinhala/700.css'
 import './style.css'
 import './workspace.css'
-if('serviceWorker'in navigator)navigator.serviceWorker.register('/sw.js')
+const desktop=(window as any).snDesktop
+if(!desktop&&'serviceWorker'in navigator)navigator.serviceWorker.register('/sw.js')
 let token='',last=Date.now(),write=Promise.resolve<any>(null)
 const recovery=Object.fromEntries(new URLSearchParams(location.hash.slice(1)))
 if(recovery.type==='recovery')history.replaceState({},'','/')
@@ -62,6 +63,7 @@ async function readState(b,session){
  return display(v,rows,offline,error)
 }
 async function api(a,b:any={}){
+ if(desktop)return desktop.invoke(a,b,token)
  if(a==='info'){
   try{return await remote(a,b)}catch(e){
    if(!(e instanceof ConnectionError))throw e
@@ -108,7 +110,7 @@ const save=(blob,name)=>{const a=document.createElement('a');a.href=URL.createOb
 const sum=(arr,f)=>round(arr.reduce((n,p)=>n+f(p),0))
 function Pad({press,pin=false}){return <div className="pad">{[...'123456789',pin?'C':'.','0','←'].map(k=><button type="button" key={k} onClick={()=>press(k)}>{k==='←'?<Delete/>:k}</button>)}</div>}
 function Status({info}){const [online,set]=state(navigator.onLine);effect(()=>{const t=setInterval(()=>set(navigator.onLine),1500);return()=>clearInterval(t)},[])
-const label=online?info.sync||'Online':'Offline'
+const label=desktop&&!online?'Local SQLite':online?info.sync||'Online':'Offline'
 return <div className="status"><i style={{background:({'Offline':'orange','Syncing':'dodgerblue','Sync error':'tomato'})[label]}}/>{label}{!info.dev&&info.pendingSales>0?' · '+info.pendingSales+' pending':''}<em/><Monitor size={17}/>{info.reg||'REG-01'}</div>}
 function Login({info,start,si}){
 const [now,time]=state(new Date()),[pin,tab]=state(!!info.enrolled&&recovery.type!=='recovery'),[digits,set]=state(''),[show,toggle]=state(false),[busy,wait]=state(false),[msg,message]=state(''),[reset,mode]=state(recovery.type==='recovery'?'recover':'')
@@ -136,8 +138,8 @@ return <main className="login"><section className="photo"><img src={info.backgro
 <div className="tabs">{['Email','Staff PIN'].map((t,i)=><button key={t} type="button" className={pin===!!i&&!reset?'chosen':''} onClick={()=>{tab(!!i);set('');mode('');message('')}}>{i?<Grip/>:<Mail/>}{t}</button>)}</div>
 {pin?<><div className="dots">{Array.from({length:6},(_,i)=><i key={i} className={digits.length>i?'filled':''}/>)}</div><Pad press={key} pin/></>:<>
 {reset!=='recover'&&<label>Email address<div><input type="email" required name="email" autoComplete="username" placeholder="Enter email address"/></div></label>}
-{reset!=='reset'&&<label>{!info.hosted&&!reset&&<button type="button" className="forgot" onClick={()=>{mode('reset');message('')}}>Forgot password?</button>}{reset?'New password':'Password'}<div><input required autoComplete={reset?'new-password':'current-password'} name="password" placeholder="Enter password" type={show?'text':'password'}/><button type="button" aria-label="Show or hide password" onClick={()=>toggle(!show)}>{show?<EyeOff/>:<Eye/>}</button></div></label>}
-{!info.hosted&&info.enrolled===false&&!reset&&<label><input required type="checkbox" name="authorize"/> Authorize {info.reg} for offline use</label>}</>}
+{reset!=='reset'&&<label>{!desktop&&!info.hosted&&!reset&&<button type="button" className="forgot" onClick={()=>{mode('reset');message('')}}>Forgot password?</button>}{reset?'New password':'Password'}<div><input required autoComplete={reset?'new-password':'current-password'} name="password" placeholder="Enter password" type={show?'text':'password'}/><button type="button" aria-label="Show or hide password" onClick={()=>toggle(!show)}>{show?<EyeOff/>:<Eye/>}</button></div></label>}
+{!info.hosted&&info.enrolled===false&&!reset&&<label><input required type="checkbox" name="authorize"/> {desktop?'Pair this PC with SN POS and enable offline login':('Authorize '+info.reg+' for offline use')}</label>}</>}
 {msg&&<aside role="alert">{msg}</aside>}<button className="primary" disabled={busy} onClick={()=>{if(pin&&digits.length<6)message('Enter all six digits.')}}>{busy?'Please wait…':reset==='reset'?'Send reset link':reset?'Save password':'Sign in'}<ArrowRight/></button>
 </form><footer><LockKeyhole size={15}/>Authorized staff only</footer></section></main>}
 const thanks='අප සමඟ ගනුදෙනු කළාට ස්තුතියි!'
@@ -296,6 +298,10 @@ if(k==='←')return change(field,v.slice(0,-1))
 if(k==='C')return change(field,'')
 if((field==='approval'?/^\d{0,6}$/:/^\d{0,8}(\.\d{0,3})?$/).test(v+k))change(field,v+k)}
 const windows=/Windows/i.test(navigator.userAgent)||/^Win/.test(navigator.platform)
+const [printerList,setPrinterList]=state<any[]>([])
+const [printerName,selectPrinter]=state(localStorage.receiptPrinter||'')
+const readPrinters=()=>desktop.printers().then(setPrinterList).catch(e=>notice(e.message))
+effect(()=>{if(desktop&&modal==='Printer')void readPrinters()},[modal])
 const [mode,setMode]=state(windows?'system':localStorage.printMethod||'system')
 const [usbStatus,setUsbStatus]=state('')
 const [connecting,setConnecting]=state(false)
@@ -313,7 +319,8 @@ effect(()=>{
   await Promise.all(Array.from(document.querySelectorAll<HTMLImageElement>('.print-job img')).map(i=>i.decode().catch(()=>{})))
   if(stopped)return
   try{
-   if(!windows&&mode==='usb'&&!printJob.system)await printUsb(document.querySelector('.print-job .receipt')!)
+   if(desktop)await desktop.print(localStorage.receiptPrinter||'')
+   else if(!windows&&mode==='usb'&&!printJob.system)await printUsb(document.querySelector('.print-job .receipt')!)
    else window.print()
   }catch(e){show('Print error',{...printJob,reason:e.message||'Printer unavailable'})}
   finally{queuePrint(null)}
@@ -406,18 +413,27 @@ return <div className="app"><nav><ShoppingBasket color="#c4f479"/>{nav.map(([nam
 <h3>Stock movements</h3>{table(['Time','Type','Product','Change','Reference','By'],history.filter(e=>['purchase','count','adjust'].includes(e.type)).reverse().map(e=>[date(e.time),e.type,e.data.name,e.data.delta,[e.data.supplier,e.data.reason].join(' '),e.name]))}</>}
 {page===8&&<><button className="green" onClick={()=>show('Expense')}>Record expense</button>{table(['Date','Expense','Amount'],history.filter(e=>e.type==='expense').map(e=>[date(e.time),e.data.name,rs(e.data.amount)]))}</>}
 {page===10&&<><button className="green" onClick={()=>show('Staff',{active:true})}>New cashier</button>{table(['Staff','Role','Status','PIN',''],d.staff.map(u=>[u.name,u.role,u.active?'Active':'Disabled',u.pin?'Set':'Not set',<button onClick={()=>show('Staff',{...u,pin:''})}>Edit / reset PIN</button>]))}</>}
-{page===11&&<><h3>{d.dev?'Local development · cloud disabled':d.sync} · {d.pending} pending</h3>{d.error}{d.hosted?<p>Cloudflare · Online register</p>:<p>Last sync {d.last?date(+d.last):'—'}</p>}<div className="row">{!d.hosted&&!d.dev&&<button onClick={()=>send('sync')}>Retry sync</button>}<button onClick={()=>api('backup').then(b=>save(b,d.hosted?'register.json':'register.sqlite')).catch(e=>notice(e.message))}>{d.hosted?'Export register JSON':'Backup SQLite database'}</button></div>{table(['Register','Last contact','Pending','Authorization'],d.devices.map(r=>[r.register,r.seen||'—',r.waiting??d.pending,r.revoked?'Revoked':r.register===d.reg?'This register':<button onClick={()=>send('revoke',{device:r.device})}>Revoke</button>]))}
+{page===11&&<><h3>{d.dev?'Local development · cloud disabled':d.sync} · {d.pending} pending</h3>{d.error}{d.hosted?<p>Cloudflare · Online register</p>:<p>Last sync {d.last?date(+d.last):'—'}</p>}<div className="row">{!d.hosted&&!d.dev&&<button onClick={()=>send('sync')}>Retry sync</button>}<button onClick={()=>api('backup').then(b=>desktop?notice(b.saved?'Backup saved':'Backup canceled'):save(b,d.hosted?'register.json':'register.sqlite')).catch(e=>notice(e.message))}>{d.hosted?'Export register JSON':'Backup SQLite database'}</button></div>{table(['Register','Last contact','Pending','Authorization'],d.devices.map(r=>[r.register,r.seen||'—',r.waiting??d.pending,r.revoked?'Revoked':r.register===d.reg?'This register':desktop?'Cloud managed':<button onClick={()=>send('revoke',{device:r.device})}>Revoke</button>]))}
 {table(['Pending event','Type'],d.queue.map(r=>[r.id,history.find(e=>e.id===r.id)?.type]))}</>}
 {page===12&&table(['Date','Register','Actor','Action','Record','Approval'],[...history].reverse().map(e=>[date(e.time),e.register,e.name,e.type,e.data.invoice||e.data.name||e.id,e.data.approved]))}
 {page===14&&admin&&<Stocktake key={d.countDraft?.id||'new'} {...{d,table,exportCSV,send,busy,notice}}/>}
 {page===13&&<><h3>{d.settings.name}</h3><p>{d.settings.address} · {d.settings.phone}</p><button onClick={()=>show('Settings',d.settings)}>Edit store, receipt & lock screen</button><button onClick={()=>show('Printer')}><Printer/>Printer settings & test print</button>
-<h3>Offline checkout</h3><p>Sign in online on a trusted device before your shift. The last successful login unlocks a limited checkout for 12 hours. Reconnect and sign in with the same account to sync. Keep browser data until every pending sale has cleared.</p></>}
+<h3>Offline checkout</h3>{desktop?<p>Windows · Local SQLite. Offline invoices sync automatically. Set staff PINs on this PC. Back up the register before changing computers.</p>:<p>Sign in online on a trusted device before your shift. The last successful login unlocks a limited checkout for 12 hours. Reconnect and sign in with the same account to sync. Keep browser data until every pending sale has cleared.</p>}</>}
 </div>}</div>
 {printJob&&<div className="print-job"><Receipt {...printJob}/></div>}
 {modal&&!printJob&&<div className="shade"><div className="dialog" role="dialog"><div className="spread"><h2>{label(modal)}</h2><button aria-label="Close" onClick={()=>open(null)}><X/></button></div>
 {modal==='Printer'?<>
  <div className="printer-card"><Printer/><div><b>Xprinter · Thermal receipt</b><p>Windows USB or Android USB OTG</p></div></div>
- {windows?<div className="windows-print">
+ {desktop?<div className="windows-print">
+  <b>Windows desktop · Silent printing</b>
+  <p>Choose the 80 mm Xprinter installed in Windows. Use the test slip before billing.</p>
+  <label>Receipt printer<select value={printerName} onChange={e=>{selectPrinter(e.target.value);localStorage.receiptPrinter=e.target.value}}>
+   <option value="">Windows default printer</option>
+   {printerName&&!printerList.some(p=>p.name===printerName)&&<option value={printerName}>{printerName} (unavailable)</option>}
+   {printerList.map(p=><option key={p.name} value={p.name}>{p.label}{p.standard?' (default)':''}</option>)}
+  </select></label>
+  <button onClick={readPrinters}>Refresh printers</button>
+ </div>:windows?<div className="windows-print">
    <b>Windows system printer · 80 mm</b>
    <p>Use the installed Xprinter driver. Windows manages the USB connection.</p>
    <ol>
@@ -447,7 +463,7 @@ return <div className="app"><nav><ShoppingBasket color="#c4f479"/>{nav.map(([nam
 </>:modal==='Print error'?<>
  <p role="alert">{form.reason}</p><b>Invoice {form.sale.data.invoice}</b>
  <p>{windows?'Check the Windows print queue and selected destination before retrying.':'Check the paper before retrying.'} Reprinting does not create a new sale.</p>
- <button className="primary" onClick={()=>directPrint(form.sale,form.copy,true)}>Use system printer</button>
+ <button className="primary" onClick={()=>directPrint(form.sale,form.copy,true)}>{desktop?'Retry print':'Use system printer'}</button>
  <button onClick={()=>show('Printer')}>Printer settings</button>
 </>:
 modal==='Receipt'?<><Receipt {...form}/><button className="primary" onClick={()=>directPrint(form.sale,form.copy??false)}><Printer/>{t('Print receipt','බිල්පත මුද්‍රණය කරන්න')}</button><button onClick={()=>path(0)}>{t('Back to sale','විකිණීමට ආපසු')}</button></>:modal==='Customer'?<><button onClick={()=>{saveDraft({customer:'',customerId:''});open(null)}}>Walk-in customer</button>{d.customers.map((c,i)=><button key={i} onClick={()=>{saveDraft({customer:c.name,customerId:c.id});open(null)}}>{c.name} · {c.phone}</button>)}<button onClick={()=>person('Customer details')}>New customer</button></>:modal==='Shortcuts'?table(['Key','Action'],[['F2','Search'],['F3','Customer'],['F4 / F5','Quantity / weight'],['F6','Lock'],['F7 / F8','Hold / retrieve'],['F9 / F10','Payment / print'],['F11 / F12','Fullscreen / POS'],['Ctrl + P','Last receipt'],['+ / − / Delete','Edit selected line'],['Esc','Back']]):

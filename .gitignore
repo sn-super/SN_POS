@@ -10,3 +10,11 @@ data
 
 .wrangler/
 .dev.vars*
+
+desktop/stage/
+desktop/runtime/
+desktop/installer.exe
+desktop/*.exe
+desktop/compiler/
+desktop/*.deb
+desktop/release/
