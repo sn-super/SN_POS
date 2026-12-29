@@ -1,4 +1,4 @@
-const cacheName='sn-shell-v3'
+const cacheName='sn-shell-v4'
 self.addEventListener('install',event=>event.waitUntil((async()=>{
  const cache=await caches.open(cacheName)
  const response=await fetch('/',{cache:'reload'})
@@ -17,7 +17,7 @@ self.addEventListener('install',event=>event.waitUntil((async()=>{
 self.addEventListener('activate',event=>event.waitUntil(self.clients.claim()))
 self.addEventListener('fetch',event=>{
  const r=event.request,url=new URL(r.url)
- if(r.method!=='GET'||url.pathname.startsWith('/api/'))return
+ if(r.method!=='GET'||url.pathname.startsWith('/api/')||url.pathname.startsWith('/windows/'))return
  if(url.origin!==location.origin){
   if(url.origin==='https://cargillsonline.com'&&r.destination==='image'){
    event.respondWith((async()=>{
@@ -33,7 +33,7 @@ self.addEventListener('fetch',event=>{
  }
  event.respondWith((async()=>{
   const cache=await caches.open(cacheName)
-  const key=r.mode==='navigate'?'/':r
+  const key=r.mode==='navigate'&&url.pathname==='/'?'/':r
   const hit=await cache.match(key)
   if(hit&&url.pathname.startsWith('/assets/'))return hit
   try{
