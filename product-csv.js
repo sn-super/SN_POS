@@ -37,7 +37,7 @@ export function readProducts(source, existing) {
   return index
  })
  const key=v=>String(v||'').trim().replace(/\s+/g,' ').toLowerCase()
- const codes=new Set(existing.map(p=>key(p.barcode))),names=new Set(existing.map(p=>key(p.name))),ids=new Set(existing.map(p=>p.id))
+ const codes=new Set(existing.map(p=>key(p.barcode))),ids=new Set(existing.map(p=>p.id))
  const products=[],issues=[]
  for(const [i,cells] of rows.entries()){
   const [raw,name,category,u,sale,regular,buy,low,stock,active,id]=indices.map(j=>cells[j]||'')
@@ -45,8 +45,8 @@ export function readProducts(source, existing) {
   try{
    if(cells.length!==header.length)throw Error('Column count')
    if(!barcode||/^\d+(\.\d+)?e[+-]?\d+$/i.test(barcode)||!name)throw Error('Missing name or invalid barcode')
-   if(codes.has(key(barcode))||names.has(key(name))||(id&&ids.has(id)))throw Error('Duplicate barcode, name or ID')
-   const unit=/^(each|unit|units|ea|pieces?|pcs?|nos?|item|per piece|pack|packet)$/i.test(u)?'Each':/^(kg|kgs|kilograms?|per kg|weight)$/i.test(u)?'kg':/^(l|ltr|litres?|liters?|per litre)$/i.test(u)?'L':''
+   if(codes.has(key(barcode))||(id&&ids.has(id)))throw Error('Duplicate barcode or ID')
+   const unit=/^(each|unit|units|ea|pieces?|pcs?|nos?|item|per piece|pack|packet)$/i.test(u)?'Each':/^(kg|kg \(weighed\)|kgs|kilograms?|per kg|weight)$/i.test(u)?'kg':/^(l|ltr|litres?|liters?|per litre)$/i.test(u)?'L':''
    if(!unit)throw Error('Unknown unit '+u)
    if(!/^(yes|no|true|false|1|0|active|inactive)$/i.test(active))throw Error('Active status')
    function amount(v,k,precision=2){
@@ -59,7 +59,7 @@ export function readProducts(source, existing) {
    if(price<0.01||mrp<price)throw Error('Check selling and regular prices')
    const p={name,si:billName(name,cells[sinhala]),category:category||'General',barcode,aliases:'',image:'',unit,disabled:/^(no|false|0|inactive)$/i.test(active),price,mrp,cost:amount(buy,'Cost price'),qty:amount(stock,'Stock',3),min:amount(low,'Minimum stock',3)}
    products.push(p)
-   codes.add(key(barcode));names.add(key(name));if(id)ids.add(id)
+   codes.add(key(barcode));if(id)ids.add(id)
   }catch(e){issues.push([i+2,name,barcode,e.message])}
  }
  return {products,issues}

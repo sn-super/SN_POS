@@ -52,6 +52,14 @@ let catalog,staff,history,settings,drafts,held,customers,suppliers,devices,revok
 function apply(e){
 const {type,data:d,actor,id,register}=e
 const move=(p,n)=>p.qty=quantity(p.qty+n)
+if(type==='catalog-reset'){
+ catalog.clear()
+ for(const p of d.products)catalog.set(p.id,{...p,updated:e.time})
+ for(const [key,cart] of drafts)if(cart.lines?.length)drafts.delete(key)
+ held.clear()
+ history.push({...e,data:{name:'Replaced catalog · '+d.products.length+' products'}})
+ return
+}
 if(type==='product'){
 const old=catalog.get(d.id)
 if(!old||old.updated<=e.time)catalog.set(d.id,{...d,updated:e.time,qty:old?.qty??d.qty})
@@ -63,7 +71,7 @@ if(type==='hold')held.set(id,e)
 if(type==='resume')held.delete(d.holdId)
 if(type==='transfer'&&held.has(d.holdId))held.set(d.holdId,{...held.get(d.holdId),actor:d.target})
 if(type==='stocktake')for(const row of d.rows)move(catalog.get(row.id),row.delta)
-if(type==='sale'||type==='refund'&&!d.damaged)for(const p of d.items)move(catalog.get(p.id),p.count*(type==='sale'?-1:1))
+if(type==='sale'||type==='refund'&&!d.damaged)for(const p of d.items)if(catalog.has(p.id))move(catalog.get(p.id),p.count*(type==='sale'?-1:1))
 if(['purchase','count','adjust'].includes(type)){
 const p=catalog.get(d.id);move(p,d.delta)
 if(type==='purchase'&&p.updated<=e.time){p.cost=d.cost;p.updated=e.time}
@@ -134,7 +142,7 @@ function replicate(b,credential){
   })()
  }catch(err){replay();throw err}
  const rows=db.prepare('select rowid as seq,payload from events where rowid>? order by rowid limit 25').all(b.after_seq)
- const changes=rows.map(({seq,payload})=>({seq,payload:JSON.parse(payload)})).filter(r=>shared.has(r.payload.type))
+ const changes=rows.map(({seq,payload})=>({seq,payload:JSON.parse(payload)})).filter(r=>shared.has(r.payload.type)||r.payload.type==='catalog-reset')
  return {changes,cursor:rows.at(-1)?.seq??b.after_seq,more:rows.length===25,devices:[...devices.values()].map(d=>({...d,revoked:revoked.has(d.device)}))}
 }
 function record(type,data,user={id:'system',name:'System'},id=uuid()){
@@ -340,6 +348,23 @@ const offlineRef=b.offlineTime?'OFF-'+b.request.replaceAll('-','').slice(0,12).t
 return event(write(a,{offlineRef,offlineTime:b.offlineTime,items,customer,customerId,credit,discount,approved,subtotal,total,savings,method,cash,received,change:money(received-cash),invoice:reg.replaceAll('-','')+'-'+String(seq).padStart(6,'0'),store:{name,address,phone,footer,email,logo}},b.request))
 }
 check(admin)
+if(a==='replace-catalog'){
+ check(hosted&&s.online&&Date.now()-s.online<300000&&!get('catalogMigrated'),'Requires fresh administrator sign-in and unused migration')
+ check(!get('countDraft')||get('countDraft')==='null','Finish inventory count first')
+ check(b.confirm==='REPLACE PRODUCTS'&&Array.isArray(b.previous)&&b.previous.length===list.length&&list.every((p,i)=>p.id===b.previous[i].id&&p.qty===b.previous[i].qty&&p.updated===b.previous[i].updated),'Inventory changed')
+ check(Array.isArray(b.products)&&b.products.length>0&&b.products.length<=1000)
+ const seen=new Set()
+ const products=b.products.map(p=>{
+  const barcode=valid(p.barcode)
+  check(!seen.has(barcode)&&['Each','kg','L'].includes(p.unit)&&number(p.mrp)>=number(p.price,.01)&&typeof p.disabled==='boolean','Check replacement rows')
+  seen.add(barcode)
+  return {id:uuid(),barcode,name:valid(p.name),si:valid(p.si),category:valid(p.category),unit:p.unit,price:money(p.price),mrp:money(p.mrp),qty:quantity(number(p.qty)),min:quantity(number(p.min)),cost:money(number(p.cost)),disabled:p.disabled,aliases:'',image:''}
+ })
+ check(Buffer.byteLength(JSON.stringify(products))<1500000)
+ const event=write('catalog-reset',{products})
+ set('catalogMigrated',event.id)
+ return {count:products.length}
+}
 if(a==='stocktake'){
 const current=JSON.parse(get('countDraft')||'null')
 if(!current){

@@ -331,10 +331,10 @@ function ProductImport({products,refresh,table}){
    const current=await refresh()
    if(!current||current.offline)throw Error('Connect and sign in to import products.')
    const key=v=>v.trim().replace(/\s+/g,' ').toLowerCase()
-   const names=new Set(current.products.map(p=>key(p.name))),codes=new Set(current.products.map(p=>key(p.barcode)))
+   const codes=new Set(current.products.map(p=>key(p.barcode)))
    for(const p of preview.products){
     if(!session||session!==token)throw Error('Session ended')
-    if(names.has(key(p.name))||codes.has(key(p.barcode))){skipped++;continue}
+    if(codes.has(key(p.barcode))){skipped++;continue}
     status('Saving '+(count+1)+' · '+p.name)
     await api('product',{...p,si:p.si.trim()||p.name})
     count++;if(p.disabled)inactive++
@@ -368,7 +368,7 @@ function networkMode(value){
 const admin=d.me.role==='ADMIN',t=(en,s)=>si?s:en
 const label=v=>si&&words[v]||v;const [page,go]=state(admin?5:0),[draft,setDraft]=state<any>(d.draft),[q,search]=state(''),[cat,category]=state(''),[selected,select]=state(0),[index,highlight]=state(0),[modal,open]=state<any>(null),[form,set]=state<any>({}),[from,since]=state(day(Date.now())),[to,until]=state(day(Date.now())),[busy,wait]=state(false)
 const input=useRef<HTMLInputElement>(null),scan=useRef<HTMLInputElement>(null),buffer=useRef(''),clock=useRef(0),saving=useRef(false)
-const {products,history,me}=d,lines=draft.lines||[],cart=lines.map(l=>({...products.find(p=>p.id===l.id),...l})),item=cart[selected],subtotal=sum(cart,p=>round(p.count*p.price)),total=round(subtotal-(draft.discount||0))
+const {products,history,me}=d,lines=(draft.lines||[]).filter(l=>products.some(p=>p.id===l.id)),cart=lines.map(l=>({...products.find(p=>p.id===l.id),...l})),item=cart[selected],subtotal=sum(cart,p=>round(p.count*p.price)),total=round(subtotal-(draft.discount||0))
 const path=i=>{go(i);open(null);search('');highlight(0);category('');buffer.current=''}
 const show=(title,v={})=>{set(v);open(title);buffer.current=''}
 const change=(key,v)=>set(f=>({...f,[key]:v}))
