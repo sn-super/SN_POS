@@ -7,7 +7,7 @@ import {choosePrinter,printUsb} from './printer'
 /// <reference types="vite/client" />
 import React,{useState as state,useEffect as effect,useRef} from 'react'
 import {createRoot} from 'react-dom/client'
-import {ShoppingBasket,Monitor,Mail,Grip,Eye,EyeOff,ArrowRight,LockKeyhole,Delete,ShoppingCart,PauseCircle,History,Users,Clock,LayoutDashboard,Package,Truck,ChartColumn,Settings,Cloud,ShieldCheck,Search,ScanLine,Plus,Minus,Trash2,UserPlus,ShoppingBag,X,Printer,Wifi,ChevronRight,Languages,Keyboard,Wallet,ReceiptText} from 'lucide-react'
+import {ShoppingBasket,Monitor,Mail,Grip,Eye,EyeOff,ArrowRight,Lock,LockKeyhole,Delete,ShoppingCart,PauseCircle,History,Users,Clock,LayoutDashboard,Package,Truck,ChartColumn,Settings,Cloud,ShieldCheck,Search,ScanLine,Plus,Minus,Trash2,UserPlus,ShoppingBag,X,Printer,Wifi,ChevronRight,Languages,Keyboard,Wallet,ReceiptText} from 'lucide-react'
 import barcode from 'jsbarcode'
 import '@fontsource-variable/manrope'
 import '@fontsource/noto-sans-sinhala/400.css'
@@ -193,7 +193,7 @@ function Status({info}){const [online,set]=state(navigator.onLine);effect(()=>{c
 const label=!online?(desktop?'Local SQLite':'Offline'):info.sync||'Online'
 return <div className="status"><i style={{background:({'Offline':'orange','Syncing':'dodgerblue','Sync error':'tomato'})[label]}}/>{label}{!info.dev&&info.pendingSales>0?' · '+info.pendingSales+' pending':''}<em/><Monitor size={17}/>{info.reg||'REG-01'}</div>}
 function Login({info,start,si}){
-const [direct,chooseOffline]=state(false)
+const [direct,chooseOffline]=state(false),[keypad,showKeypad]=state(false)
 const [pin,tab]=state(!!info.enrolled&&recovery.type!=='recovery'),[digits,set]=state(''),[show,toggle]=state(false),[busy,wait]=state(false),[msg,message]=state(''),[reset,mode]=state(recovery.type==='recovery'?'recover':'')
 const submitting=useRef(false),entry=useRef<HTMLInputElement>(null)
 effect(()=>{if(pin&&!busy)entry.current?.focus({preventScroll:true})},[pin,busy,direct])
@@ -243,21 +243,32 @@ return <main className="login summit">
  <div className="shop-logo"><ShoppingBasket aria-hidden="true"/>SN SUPER MART <sup>SL</sup></div>
  <Status info={info}/>
 </div>
-<section className="auth"><form aria-busy={busy} onSubmit={e=>{
+<section className={pin?'auth pin-panel'+(keypad?' expanded':''):'auth'}><form aria-busy={busy} onSubmit={e=>{
  e.preventDefault()
  if(!pin)void login(Object.fromEntries(new FormData(e.currentTarget)))
  else if(digits.length===6)void login({pin:digits})
  else message('Enter all six digits.')
 }}>
+{pin&&!keypad&&<div className="lock-orb" aria-hidden="true"><Lock/></div>}
 <h1>{reset?'Reset password':'Welcome back'}</h1>
-<p>{info.sync==='Offline'?'Use your last online sign-in on this device.':reset?'SN Super Mart POS':pin?'Enter your 6-digit staff PIN to sign in.':'Sign in to your staff account.'}</p>
+<p aria-live="polite">{busy?'Signing in…':info.sync==='Offline'?'Use your last online sign-in on this device.':reset?'SN Super Mart POS':pin?'Enter your staff PIN':'Sign in to your staff account.'}</p>
+{pin?<div className="pin-controls">
+ <div className="dots">
+  <input ref={entry} aria-label="Six-digit staff PIN" type="password" autoComplete="off" inputMode="numeric" maxLength={6} value={digits} disabled={busy} onChange={e=>changePin(e.target.value)}/>
+  {Array.from({length:6},(_,i)=><i aria-hidden="true" key={i} className={digits.length>i?'filled':''}/>)}
+ </div>
+ <button className="reveal-pad" type="button" aria-expanded={keypad} aria-controls="staff-keypad" disabled={busy} onClick={()=>showKeypad(!keypad)}>
+  <Grip/>{keypad?'Hide keypad':'Show keypad'}
+ </button>
+ <div id="staff-keypad" hidden={!keypad}>{keypad&&<Pad press={key} pin/>}</div>
+ <button type="button" className="use-email" disabled={busy} onClick={()=>{tab(false);showKeypad(false);set('');message('')}}><Mail/>Sign in with email</button>
+</div>:<>
 <div className="tabs" role="group" aria-label="Sign-in method">{['Email','Staff PIN'].map((t,i)=><button key={t} type="button" disabled={busy} aria-pressed={pin===!!i&&!reset} className={pin===!!i&&!reset?'chosen':''} onClick={()=>{tab(!!i);set('');mode('');message('')}}>{i?<Grip/>:<Mail/>}{t}</button>)}</div>
-{pin?<><div className="dots"><input ref={entry} aria-label="Six-digit staff PIN" type="password" autoComplete="off" inputMode="numeric" maxLength={6} value={digits} disabled={busy} onChange={e=>changePin(e.target.value)}/>{Array.from({length:6},(_,i)=><i key={i} className={digits.length>i?'filled':''}/>)}</div><Pad press={key} pin/></>:<>
 {reset!=='recover'&&<label>Email address<div><input type="email" required name="email" autoComplete="username" placeholder="Enter email address"/></div></label>}
 {reset!=='reset'&&<label>{!desktop&&!info.hosted&&!reset&&<button type="button" className="forgot" onClick={()=>{mode('reset');message('')}}>Forgot password?</button>}{reset?'New password':'Password'}<div><input required autoComplete={reset?'new-password':'current-password'} name="password" placeholder="Enter password" type={show?'text':'password'}/><button type="button" aria-label="Show or hide password" onClick={()=>toggle(!show)}>{show?<EyeOff/>:<Eye/>}</button></div></label>}
 {!info.hosted&&info.enrolled===false&&!reset&&<label><input required type="checkbox" name="authorize"/> {desktop?'Pair this PC with SN POS and enable offline login':('Authorize '+info.reg+' for offline use')}</label>}</>}
 {!desktop&&!reset&&localStorage.offlineLogin&&<label className="offline-toggle"><input type="checkbox" checked={direct} disabled={busy} onChange={e=>{chooseOffline(e.target.checked);tab(e.target.checked?localStorage.offlineLogin==='pin':!!info.enrolled);set('');message('')}}/> Work offline</label>}
-{msg&&<aside role="alert">{msg}</aside>}<button className="primary" disabled={busy}>{busy?'Please wait…':reset==='reset'?'Send reset link':reset?'Save password':'Sign in'}<ArrowRight/></button>
+{msg&&<aside role="alert">{msg}</aside>}<button hidden={pin} type="submit" className="primary" disabled={busy}>{busy?'Please wait…':reset==='reset'?'Send reset link':reset?'Save password':'Sign in'}<ArrowRight/></button>
 </form></section><footer className="lock-footer"><InstallApp/></footer></main>}
 const thanks='අප සමඟ ගනුදෙනු කළාට ස්තුතියි!'
 function receiptFooter(footer=''){

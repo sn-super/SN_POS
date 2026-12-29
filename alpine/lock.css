@@ -3,7 +3,7 @@
 @font-face{font-family:'Jakarta Outline';font-weight:800;font-display:swap;src:url('./wordmark.woff2') format('woff2')}
 .login.summit{
  --ink:#141818;--sub:#64706b;--pine:#183d2b;--edge:#e5e9e6;--soft:#f5f7f5;
- --gutter:clamp(40px,5.2vw,110px);--panel:clamp(394px,31.5vw,484px);
+ --gutter:clamp(40px,5.2vw,110px);--panel:clamp(378px,29.5vw,508px);
  --space:clamp(15px,2.25vh,26px);
  font:400 15px/1.45 'Plus Jakarta Sans','Noto Sans Sinhala',sans-serif;color:white;
  display:grid;position:relative;isolation:isolate;background:#173541;
@@ -78,10 +78,62 @@
 .summit .auth label div:focus-within{border-color:var(--pine);box-shadow:0 0 0 3px #183d2b14}
 .summit .auth input::placeholder{font-size:14px;color:#53645e}
 .summit .auth button:not(.primary,.chosen){color:var(--sub)}
-.summit .auth .dots{height:34px;position:relative;margin:clamp(10px,1.9vh,23px) auto;gap:clamp(18px,1.8vw,30px);width:max-content;padding:0 16px;border-radius:20px;background:#ffffff70;box-shadow:inset 0 1px 3px #193b4320,0 1px 0 #fffa}
+.summit.login .auth.pin-panel{
+ --sub:white;--orb:clamp(82px,11.8vh,124px);
+ position:relative;text-align:center;color:white;border-radius:clamp(32px,3vw,52px);
+ padding:clamp(32px,5.1vh,62px) clamp(24px,2.55vw,44px) clamp(27px,4.2vh,52px);
+ background:#153947;border-color:#ffffffb0;
+ box-shadow:inset 0 1px 2px #fff9,inset 0 -1px 6px #ffffff45,0 24px 64px #00161e4a
+}
+@supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+ .summit:not(:has(.alpine.still)) .auth.pin-panel{
+  background:linear-gradient(155deg,#06324652,#0133418f 60%,#0b373469),#06394d26
+ }
+}
+@media(prefers-reduced-transparency:reduce),(forced-colors:active){
+ .summit:not(:has(.alpine.still)) .auth.pin-panel{background:#153947}
+}
+.pin-panel:before{
+ content:'';position:absolute;top:-1px;right:11%;height:2px;width:28%;pointer-events:none;
+ background:linear-gradient(90deg,transparent,#fff 72%,transparent);filter:drop-shadow(0 2px 5px white)
+}
+.lock-orb{
+ display:grid;place-items:center;width:var(--orb);aspect-ratio:1;margin:0 auto clamp(12px,1.6vh,20px);
+ border:1px solid #ffffff85;border-radius:50%;background:linear-gradient(145deg,#ffffff4a,#ffffff17 55%,#ffffff59);
+ box-shadow:inset 0 1px 6px #ffffff55,0 6px 18px #07233417
+}
+.lock-orb svg{width:49%;height:49%;stroke-width:2.1}
+.summit .pin-panel h1{font-size:clamp(34px,2.76vw,48px);letter-spacing:-.05em}
+.summit .pin-panel p{font-size:clamp(17px,1.32vw,22px);font-weight:500}
+.pin-panel form{text-shadow:0 1px 5px #06253338}
+.summit .pin-panel .dots{
+ position:relative;margin:clamp(22px,3.2vh,40px) auto clamp(26px,4vh,48px);
+ width:max-content;padding:6px;gap:clamp(16px,1.65vw,29px);border-radius:30px
+}
 .summit .auth .dots input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:text}
-.summit .dots i{border:1.5px solid #526c68;width:13px;height:13px;background:#fff6}
-.summit .dots .filled{background:var(--pine);border-color:var(--pine)}
+.summit .pin-panel .dots i{
+ width:clamp(18px,1.37vw,24px);height:auto;aspect-ratio:1;border:2px solid white;background:#06192520;
+ box-shadow:0 1px 4px #06192540
+}
+.summit .pin-panel .dots .filled{background:white;box-shadow:0 0 12px #ffffff80}
+.summit .pin-panel .dots:has(input:focus-visible) i{box-shadow:0 0 0 4px #ffffff1f}
+.summit .auth.pin-panel button:is(.reveal-pad,.use-email){
+ margin:auto;padding:0 24px;font-size:clamp(16px,1.12vw,19px);font-weight:600;gap:14px;min-height:clamp(46px,5.9vh,60px)
+}
+.summit .pin-panel button svg{width:1.22em;height:1.22em}
+.summit .auth.pin-panel button.reveal-pad{
+ background:linear-gradient(130deg,#ffffff3b,#ffffff20);border:1px solid #ffffff66;
+ box-shadow:inset 0 1px 3px #ffffff40,0 3px 8px #051d2724
+}
+.summit .auth.pin-panel button.use-email{margin-top:clamp(10px,1.6vh,20px)}
+.summit .auth.pin-panel button:is(.reveal-pad,.use-email):hover{background-color:#ffffff29}
+.summit .pin-panel .offline-toggle{justify-content:center}
+.summit .pin-panel .primary[hidden]{display:none}
+.summit.login .pin-panel.expanded{padding-block:22px;border-radius:32px}
+.summit .pin-panel.expanded h1{font-size:30px}
+.summit .pin-panel.expanded .dots{margin-block:12px}
+.summit .pin-panel.expanded .pad{margin-top:14px}
+.summit .pin-panel.expanded .offline-toggle{margin-top:6px}
 .summit .auth .pad{gap:10px}
 .summit .auth .pad button{
  background:linear-gradient(150deg,#ffffff6e,transparent 65%) #ffffff80;
@@ -104,7 +156,7 @@
 .summit .auth .primary:hover{background:#245539}
 .summit .auth aside{animation:none;color:#812703;background:#fff6eeeb;border-radius:10px;padding:8px 12px;font-size:14px}
 .summit button:focus-visible,.summit input[type=checkbox]:focus-visible{outline:2px solid #37775b;outline-offset:2px}
-.summit .dots:has(input:focus-visible){outline:2px solid #315f54;outline-offset:1px}
+.summit .pin-panel button:focus-visible,.summit .pin-panel input[type=checkbox]:focus-visible{outline:2px solid white;outline-offset:3px}
 .lock-footer{grid-area:foot;justify-content:center;min-height:39px}
 .lock-footer .install-pos{justify-content:center;line-height:1.5;font-weight:500;text-shadow:0 1px 5px #000}
 .lock-footer button{color:white;min-height:34px;padding:0 14px}
@@ -114,7 +166,7 @@
 @media(max-height:800px){
  .login.summit{padding-block:17px;row-gap:12px;--space:15px}
  .summit.login .auth{padding-block:25px}
- .summit .auth .dots{margin-block:10px}
+ .summit .pin-panel.expanded .dots{margin-block:8px}
  .summit .auth .pad button{min-height:45px}
 }
 @media(max-width:850px){
@@ -134,6 +186,8 @@
  .vista time span{font-size:12px}
  .summit.login .auth{width:min(100%,416px);justify-self:center;padding:24px}
  .summit .auth h1{font-size:30px}
+ .summit.login .auth.pin-panel{padding-inline:18px}
+ .summit .pin-panel .dots{gap:14px}
  .alpine .ridge{background-position:26% center}
 }
 @media(prefers-reduced-motion:reduce){

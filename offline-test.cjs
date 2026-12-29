@@ -22,7 +22,7 @@ if(!(await api('state')).n){
 }
 const count=(await api('state')).s
 async function login(){
- await p.waitForTimeout(450);await p.getByText('Email',{exact:true}).click()
+ await p.waitForTimeout(450);if(await p.locator('.dots').count())await p.getByText('Sign in with email',{exact:true}).click()
  await p.locator('[name=email]').fill(email)
  await p.locator('[name=password]').fill(password)
  await p.keyboard.press('Enter')
