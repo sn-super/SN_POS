@@ -1,4 +1,4 @@
-import {readProducts} from './product-csv.js'
+import {readProducts,billName} from './product-csv.js'
 import {prepare,unlock,pending,enqueue,acknowledge,display} from './offline'
 import {choosePrinter,printUsb} from './printer'
 /// <reference types="vite/client" />
@@ -203,7 +203,7 @@ function Receipt({sale,copy=false}){
   {d.offlineRef&&<div>{d.offlineRef}</div>}<div className="customer">පාරිභෝගිකයා: {d.customer||'—'}</div>
   <div className="prices headings"><b>සාමාන්‍ය<br/>මිල</b><b>අපේ මිල</b><b>මුදල</b></div>
   {d.items.map(p=><section key={p.id}>
-    <b>{p.name||p.si} · {p.unit==='Each'?p.count:p.count.toFixed(3)+' '+p.unit}</b>
+    <b lang="si">{billName(p.name||p.si||"",p.si&&p.si!==p.name?p.si:"")} · {p.unit==='Each'?p.count:p.count.toFixed(3)+' '+p.unit}</b>
     <div className="prices"><span>{p.mrp>p.price?fmt(p.mrp):'—'}</span><span>{fmt(p.price)}</span><span>{fmt(p.sum)}</span></div>
   </section>)}
   <div className="summary">
@@ -292,7 +292,7 @@ function ProductImport({products,refresh,table}){
     if(!session||session!==token)throw Error('Session ended')
     if(names.has(key(p.name))||codes.has(key(p.barcode))){skipped++;continue}
     status('Saving '+(count+1)+' · '+p.name)
-    await api('product',p)
+    await api('product',{...p,si:p.si.trim()||p.name})
     count++
    }
    status('Added '+count+' products · '+(skipped+preview.issues.length)+' skipped')
@@ -305,12 +305,12 @@ function ProductImport({products,refresh,table}){
  }
  return <section>
   <input hidden style={{display:'none'}} type="file" accept=".csv,text/csv" ref={picker} onChange={e=>{choose(e.target.files[0]);e.target.value=''}}/>
-  <div className="row"><button disabled={saving} onClick={()=>picker.current.click()}>Import CSV</button><span role="status">{message}</span></div>
+  <div className="row"><button disabled={saving} onClick={()=>picker.current.click()}>Import CSV · CSV ගොනුව එක් කරන්න</button><span role="status">{message}</span></div>
   {preview&&<>
    <h3>{preview.file} · {preview.products.length} new · {preview.issues.length} skipped</h3>
-   <p>Existing products stay unchanged. Stock comes from Synced Stock on Hand. The CSV contains no photos.</p>
+   <p>Review the bill names below. Known foods have Sinhala suggestions. Other names stay as supplied. Existing products stay unchanged. Blank barcodes use SN- plus the product ID.</p>
    {preview.issues.length>0&&<details><summary>Review skipped records</summary>{table(['Record','Name','Barcode','Reason'],preview.issues)}</details>}
-   <div style={{maxHeight:'32vh',overflow:'auto'}}>{table(['Name','Barcode','Category','Unit','Cost','Price','Regular','Stock','Min','Active'],preview.products.map(p=>[p.name,p.barcode,p.category,p.unit,p.cost,p.price,p.mrp,p.qty,p.min,p.disabled?'No':'Yes']))}</div>
+   <div style={{maxHeight:'32vh',overflow:'auto'}}>{table(['Product','බිල්පතේ නම · Bill name','Price','Stock','Barcode','Category','Unit','Cost','Regular','Min','Active'],preview.products.map((p,i)=>[p.name,<input lang="si" style={{minWidth:200}} aria-label={'Bill name for '+p.name} disabled={saving} value={p.si} placeholder={p.name} onChange={e=>{const si=e.target.value;setPreview(prev=>({...prev,products:prev.products.map((v,j)=>i===j?{...v,si}:v)}))}}/>,p.price,p.qty,p.barcode,p.category,p.unit,p.cost,p.mrp,p.min,p.disabled?'No':'Yes']))}</div>
    <div className="row"><button className="green" disabled={saving||!preview.products.length} onClick={saveProducts}>Add {preview.products.length} products</button><button disabled={saving} onClick={()=>setPreview(null)}>Cancel</button></div>
   </>}
  </section>

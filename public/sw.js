@@ -1,4 +1,4 @@
-const cacheName='sn-shell-v5'
+const cacheName='sn-shell-v6'
 self.addEventListener('install',event=>event.waitUntil((async()=>{
  const cache=await caches.open(cacheName)
  const response=await fetch('/',{cache:'reload'})
