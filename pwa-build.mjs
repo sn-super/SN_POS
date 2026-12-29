@@ -23,6 +23,10 @@ for(const size of [192,512]){
  const header=Buffer.concat([u32(size),u32(size),Buffer.from([8,2,0,0,0])])
  fs.writeFileSync('dist/icon-'+size+'.png',Buffer.concat([Buffer.from('89504e470d0a1a0a','hex'),chunk('IHDR',header),chunk('IDAT',deflateSync(raw)),chunk('IEND',Buffer.alloc(0))]))
 }
+// Older offline workers intercept / even with a query string. Give those
+// registers a separate navigation path to load the current app once.
+fs.mkdirSync('dist/web-print',{recursive:true})
+fs.copyFileSync('dist/index.html','dist/web-print/index.html')
 const paths=['/','/icon.svg','/icon-192.png','/icon-512.png','/manifest.webmanifest',...fs.readdirSync('dist/assets').filter(f=>/\.(js|css|woff2?|svg|png|webp)$/.test(f)).map(f=>'/assets/'+f)]
 const hash=createHash('sha256')
 for(const file of paths)hash.update(fs.readFileSync(file==='/'?'dist/index.html':'dist'+file))

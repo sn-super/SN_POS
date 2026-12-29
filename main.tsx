@@ -20,6 +20,11 @@ let shell='Preparing offline app…',catalog=''
 const notifySetup=()=>window.dispatchEvent(new Event('pos-setup'))
 function catalogStatus(value){if(catalog!==value){catalog=value;notifySetup()}}
 if(!desktop){
+ const refreshPrint=location.pathname==='/web-print/'||location.pathname==='/web-print'
+ if(refreshPrint){
+  localStorage.snRoute='system'
+  history.replaceState(history.state,'','/'+location.search+location.hash)
+ }
  window.addEventListener('beforeinstallprompt',event=>{event.preventDefault();promptInstall=event;notifySetup()})
  window.addEventListener('appinstalled',()=>{promptInstall=null;notifySetup()})
  if('serviceWorker'in navigator){
@@ -30,7 +35,10 @@ if(!desktop){
    reg.active?.postMessage('offline-check',[channel.port2])
   }
   navigator.serviceWorker.addEventListener('controllerchange',checkShell)
-  navigator.serviceWorker.register('/sw.js',{updateViaCache:'none'}).then(checkShell).catch(()=>{shell='Offline setup failed. Reopen online.';notifySetup()})
+  navigator.serviceWorker.register('/sw.js',{updateViaCache:'none'}).then(reg=>{
+   if(refreshPrint&&reg.active)void reg.update().catch(()=>{})
+   return checkShell()
+  }).catch(()=>{shell='Offline setup failed. Reopen online.';notifySetup()})
  }else shell='Offline setup requires a secure browser'
 }
 function InstallApp(){

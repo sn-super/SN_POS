@@ -34,7 +34,21 @@ self.addEventListener('fetch',event=>{
   })())
   return
  }
- if(url.origin!==location.origin||!bundle.includes(url.pathname))return
+ if(url.origin!==location.origin)return
+ if(req.mode==='navigate'&&['/','/web-print/','/web-print'].includes(url.pathname)){
+  // Refresh the HTML online. Keep the last fully installed shell intact
+  // until the next worker has cached all of its versioned assets.
+  event.respondWith((async()=>{
+   try{
+    const live=await fetch(req,{cache:'no-store',signal:AbortSignal.timeout(5000)})
+    if(live.ok&&live.headers.get('content-type')?.includes('text/html'))return live
+   }catch{/* Offline or slow network */}
+   const saved=await (await caches.open(cacheName)).match('/')
+   return saved||Response.error()
+  })())
+  return
+ }
+ if(!bundle.includes(url.pathname))return
  event.respondWith((async()=>{
   const cache=await caches.open(cacheName)
   const hit=await cache.match(url.pathname)

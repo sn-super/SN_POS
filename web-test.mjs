@@ -6,13 +6,18 @@ import 'fake-indexeddb/auto'
 import {prepare,updateCatalog,forgetKey,unlock,enqueue,pending,acknowledge} from './offline.ts'
 import {createRegister} from './register.js'
 
+let livePage
 const listeners={},cache=new Map()
 const store={
  async addAll(requests){for(const r of requests)cache.set(r.url,fs.readFileSync('dist'+(r.url==='/'?'/index.html':r.url)))},
  match:path=>cache.get(path)
 }
 const self={addEventListener:(name,fn)=>listeners[name]=fn,skipWaiting(){},clients:{claim(){}}}
-vm.runInNewContext(fs.readFileSync('dist/sw.js','utf8'),{self,caches:{open:()=>store,keys:()=>[]},Request:class{constructor(url){this.url=url}},URL,location:{origin:'https://pos.test'}})
+vm.runInNewContext(fs.readFileSync('dist/sw.js','utf8'),{self,AbortSignal,Response,fetch:async(req,options)=>{
+ assert.equal(options.cache,'no-store')
+ if(!livePage)throw Error('Offline')
+ return livePage
+},caches:{open:()=>store,keys:()=>[]},Request:class{constructor(url){this.url=url}},URL,location:{origin:'https://pos.test'}})
 for(const type of ['install','activate'])await new Promise(resolve=>listeners[type]({waitUntil:resolve}))
 async function offlineGet(path){
  const result=await new Promise(resolve=>listeners.fetch({request:{url:'https://pos.test'+path,method:'GET'},respondWith:resolve}))
@@ -22,7 +27,17 @@ async function offlineGet(path){
 const html=await offlineGet('/?source=android')
 for(const [,file] of html.toString().matchAll(/(?:src|href)="(\/[^"]+)"/g))await offlineGet(file)
 for(const n of [192,512])assert.equal((await offlineGet('/icon-'+n+'.png')).readUInt32BE(16),n)
-console.log('Verified offline launch and Android icons')
+const navigate=path=>new Promise(resolve=>listeners.fetch({request:{url:'https://pos.test'+path,method:'GET',mode:'navigate'},respondWith:resolve}))
+assert.deepEqual(fs.readFileSync('dist/web-print/index.html'),html)
+for(const path of ['/','/web-print/']){
+ livePage=new Response('updated',{headers:{'Content-Type':'text/html; charset=utf-8'}})
+ assert.equal(await navigate(path),livePage)
+ livePage=new Response('unavailable',{status:503})
+ assert.equal(await navigate(path),html)
+ livePage=null
+ assert.equal(await navigate(path),html)
+}
+console.log('Verified fresh online navigation, offline fallback and Android icons')
 const db=new DatabaseSync(':memory:')
 db.transaction=fn=>()=>{db.exec('begin');try{const r=fn();db.exec('commit');return r}catch(e){db.exec('rollback');throw e}}
 const credentials={email:'test@example.invalid',password:crypto.randomUUID()}
