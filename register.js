@@ -385,6 +385,27 @@ const offlineRef=b.offlineTime?'OFF-'+b.request.replaceAll('-','').slice(0,12).t
 return event(write(a,{offlineRef,offlineTime:b.offlineTime,items,customer,customerId,credit,discount,approved,subtotal,total,savings,method,cash,received,change:money(received-cash),invoice:reg.replaceAll('-','')+'-'+String(seq).padStart(6,'0'),store:{name,address,phone,footer,email,logo}},b.request))
 }
 check(admin)
+if(a==='production-reset'){
+ check(hosted&&admin&&s.online&&Date.now()-s.online<300000&&!get('productionReset')&&devices.size===1,'Fresh admin session required')
+ const rows=db.prepare('select id from events order by rowid').all()
+ check(b.confirm==='CLEAR TEST TRANSACTIONS'&&JSON.stringify(rows.map(r=>r.id))===JSON.stringify(b.ids)&&get('countDraft')===b.countDraft,'Register changed. Back up again.')
+ const config=history.filter(e=>['enroll','staff','settings','revoke'].includes(e.type))
+ const products=[...catalog.values()]
+ check(products.length===b.products&&products.length>0,'Check catalog')
+ db.exec('delete from events')
+ const insert=db.prepare('insert into events values(?,?,1)')
+ for(const e of config)insert.run(e.id,JSON.stringify(e))
+ for(const p of products){
+  const e={id:uuid(),type:'product',data:p,actor:u.id,name:u.name,time:p.updated,register:reg,device}
+  insert.run(e.id,JSON.stringify(e))
+ }
+ set('countDraft','null')
+ set('productionReset',Date.now())
+ replay()
+ check(JSON.stringify(products)===JSON.stringify([...catalog.values()]),'Catalog verification failed')
+ sessions.clear()
+ return {products:catalog.size,staff:staff.size,customers:customers.length}
+}
 if(a==='replace-catalog'){
  check(hosted&&s.online&&Date.now()-s.online<300000&&!get('catalogMigrated'),'Requires fresh administrator sign-in and unused migration')
  check(!get('countDraft')||get('countDraft')==='null','Finish inventory count first')
