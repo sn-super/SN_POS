@@ -57,37 +57,41 @@ const recovery=Object.fromEntries(new URLSearchParams(location.hash.slice(1)))
 if(recovery.type==='recovery')history.replaceState({},'','/')
 let current:any=null,localLogin=false,loading:any=null
 class ConnectionError extends Error{}
-let retryAfter=0,manualOffline=false
-window.addEventListener('online',()=>{retryAfter=0})
-function disconnected(){return manualOffline||!navigator.onLine||Date.now()<retryAfter}
+let manualOffline=false
 const unavailable='No connection. Sales can continue offline. Other changes need internet.'
 async function remote(a,b:any={},session=token){
- if(a!=='lock'&&(manualOffline||!navigator.onLine))throw new ConnectionError(unavailable)
+ if(a!=='lock'&&manualOffline)throw new ConnectionError(unavailable)
  const controller=new AbortController()
- const timer=setTimeout(()=>controller.abort(),a==='draft'?1800:a==='state'&&current?4000:12000)
+ const timer=setTimeout(()=>controller.abort(),a==='draft'?1800:a==='state'?25000:12000)
  let r,v
  try{
   r=await fetch('/api/'+a,{method:'POST',headers:{'Content-Type':'application/json',Authorization:session},body:JSON.stringify(b),signal:controller.signal})
   if(r.ok&&a==='backup')return r.blob()
   v=await r.json()
  }catch{
-  retryAfter=Date.now()+7000
   throw new ConnectionError(unavailable)
  }finally{clearTimeout(timer)}
  if(r.status>=500&&!v?.error?.includes('administrator secrets')){
-  retryAfter=Date.now()+7000
   throw new ConnectionError(unavailable)
  }
- retryAfter=0
  if(!r.ok)throw Error(v.error||'Register request declined')
  return v
 }
 async function readState(b,session){
  let offline=localLogin,error='',v=current
- if(!localLogin&&current?.hosted&&disconnected())offline=true
+ if(!localLogin&&current?.hosted&&manualOffline)offline=true
  if(!offline){
   try{
-   v=await remote('state',b,session)
+   // Retry only a read. Never replay a write on a transport failure.
+   let response
+   try{response=await remote('state',{...b,revision:v?.revision},session)}
+   catch(e){
+    if(!(e instanceof ConnectionError)||session!==token||manualOffline||!navigator.onLine)throw e
+    await new Promise(resolve=>setTimeout(resolve,450))
+    if(session!==token)return
+    response=await remote('state',{...b,revision:v?.revision},session)
+   }
+   if(response.unchanged!==true||response.revision!==v?.revision)v=response
    if(session!==token)return
    current=v
   }catch(e){if(!(e instanceof ConnectionError)||!v?.hosted)throw e;offline=true}
@@ -145,7 +149,7 @@ async function api(a,b:any={}){
  }
  if(a==='lock'){
   forgetKey();catalogStatus('')
-  manualOffline=false;retryAfter=0
+  manualOffline=false
   const wasLocal=localLogin
   current=null;localLogin=false
   if(!wasLocal)return remote(a,b)
@@ -153,7 +157,7 @@ async function api(a,b:any={}){
  }
  const v=current
  try{
-  if(localLogin||v?.hosted&&disconnected())throw new ConnectionError('This action needs a connection. Offline checkout is available.')
+  if(localLogin||v?.hosted&&manualOffline)throw new ConnectionError('This action needs a connection. Offline checkout is available.')
   return await remote(a,b)
  }catch(e){
   if(!(e instanceof ConnectionError)||!v?.hosted)throw e
@@ -171,7 +175,7 @@ const save=(blob,name)=>{const a=document.createElement('a');a.href=URL.createOb
 const sum=(arr,f)=>round(arr.reduce((n,p)=>n+f(p),0))
 function Pad({press,pin=false}){return <div className="pad">{[...'123456789',pin?'C':'.','0','←'].map(k=><button type="button" key={k} onClick={()=>press(k)}>{k==='←'?<Delete/>:k}</button>)}</div>}
 function Status({info}){const [online,set]=state(navigator.onLine);effect(()=>{const t=setInterval(()=>set(navigator.onLine),1500);return()=>clearInterval(t)},[])
-const label=desktop&&!online?'Local SQLite':online?info.sync||'Online':'Offline'
+const label=desktop&&!online?'Local SQLite':info.sync||'Online'
 return <div className="status"><i style={{background:({'Offline':'orange','Syncing':'dodgerblue','Sync error':'tomato'})[label]}}/>{label}{!info.dev&&info.pendingSales>0?' · '+info.pendingSales+' pending':''}<em/><Monitor size={17}/>{info.reg||'REG-01'}</div>}
 function Login({info,start,si}){
 const [direct,chooseOffline]=state(false)
@@ -280,9 +284,10 @@ const lock=()=>{if(token)api('lock').catch(()=>{});token='';data(null);tell('');
 effect(()=>{
  lock()
  const resume=()=>{if(token)refresh().catch(e=>e.message==='Session locked'?lock():notice(e.message))}
- window.addEventListener('online',resume);window.addEventListener('offline',resume)
+ const reconnect=()=>{if(token)resume();else api('info').then(update).catch(()=>{})}
+ window.addEventListener('focus',resume);window.addEventListener('online',reconnect);window.addEventListener('offline',resume)
  const timer=setInterval(resume,8000)
- return()=>{clearInterval(timer);window.removeEventListener('online',resume);window.removeEventListener('offline',resume)}
+ return()=>{clearInterval(timer);window.removeEventListener('focus',resume);window.removeEventListener('online',reconnect);window.removeEventListener('offline',resume)}
 },[])
 return <>{note&&<div className="toast">{note}</div>}{d?<Workspace {...{d,si,notice,lock,refresh}} toggle={()=>{localStorage.lang=si?'en':'si';lang(!si)}}/>:<Login key={String(info.enrolled)} {...{info,si}} start={async (u,login)=>{const v=await refresh()
 if(v?.hosted&&!localLogin){
@@ -363,7 +368,7 @@ function ProductImport({products,refresh,table}){
 function Workspace({d,si,notice,lock,refresh,toggle}){
 const [paused,pause]=state(false)
 function networkMode(value){
- manualOffline=value;pause(value);retryAfter=0
+ manualOffline=value;pause(value)
  refresh().catch(e=>notice(e.message))
 }
 const admin=d.me.role==='ADMIN',t=(en,s)=>si?s:en

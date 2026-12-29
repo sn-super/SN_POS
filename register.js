@@ -49,7 +49,10 @@ const sessions=hosted?{
  clear(){db.exec('delete from web_sessions')}
 }:new Map()
 let catalog,staff,history,settings,drafts,held,customers,suppliers,devices,revoked
+// A fresh object or replay must never match a browser's cached state.
+let revision=null
 function apply(e){
+revision=null
 const {type,data:d,actor,id,register}=e
 const move=(p,n)=>p.qty=quantity(p.qty+n)
 if(type==='catalog-reset'){
@@ -207,6 +210,8 @@ return async function handle(req,res){
 const a=req.params.action,b=req.body,token=req.headers.authorization
 try{
 if(a==='info')return res.json(publicInfo())
+// Stocktake drafts can also change without an event.
+if(hosted&&a!=='state')revision=null
 check(!get('disabled')&&!revoked.has(device),'Device revoked')
 if(hosted&&a==='terminal-sync')return res.json(replicate(b,token))
 if(a==='login'){
@@ -267,7 +272,11 @@ if(hosted&&a==='pair-terminal'){check(admin&&s.online&&Date.now()-s.online<30000
 const list=[...catalog.values()]
 const safe=p=>{const copy={...p};if(!admin)delete copy.cost;return copy}
 const event=e=>({...e,data:{...e.data,items:e.data.items?.map(safe)}})
-if(a==='state')return res.json({...publicInfo(),settings,me:{id:u.id,name:u.name,role:u.role},products:list.map(safe),draft:drafts.get(reg+u.id)||{},pendingSales:pendingSales(),held:[...held.values()].filter(e=>local(e)&&(admin||own(e))),customers,history:history.filter(e=>admin||own(e)&&['sale','refund','open','close'].includes(e.type)).map(e=>e.type==='staff'?{...e,data:{name:e.data.name}}:event(e)),pending:pending(),...admin&&{countDraft:JSON.parse(get('countDraft')||'null'),staff:[...staff.values()].map(({id,name,role,active,hash})=>({id,name,role,active,pin:!!hash})),suppliers,error,last:get('last'),devices:JSON.parse(get('devices')||'null')||[...devices.values()],queue:db.prepare('select id from events where synced=0').all()}})
+if(hosted&&a==='state'){
+ revision??=uuid()
+ if(b.revision===revision)return res.json({unchanged:true,revision})
+}
+if(a==='state')return res.json({...publicInfo(),revision,settings,me:{id:u.id,name:u.name,role:u.role},products:list.map(safe),draft:drafts.get(reg+u.id)||{},pendingSales:pendingSales(),held:[...held.values()].filter(e=>local(e)&&(admin||own(e))),customers,history:history.filter(e=>admin||own(e)&&['sale','refund','open','close'].includes(e.type)).map(e=>e.type==='staff'?{...e,data:{name:e.data.name}}:event(e)),pending:pending(),...admin&&{countDraft:JSON.parse(get('countDraft')||'null'),staff:[...staff.values()].map(({id,name,role,active,hash})=>({id,name,role,active,pin:!!hash})),suppliers,error,last:get('last'),devices:JSON.parse(get('devices')||'null')||[...devices.values()],queue:db.prepare('select id from events where synced=0').all()}})
 if(a==='lock'){sessions.delete(token);record('lock',{},u);return res.json({})}
 if(a==='sync'){check(admin);await sync();return res.json({})}
 if(a==='backup'){check(admin);if(desktop)return res.json({saved:await db.backup()});return res.type('application/octet-stream').send(db.serialize())}
