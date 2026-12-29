@@ -1,3 +1,4 @@
+import {readProducts} from './product-csv.js'
 import {prepare,unlock,pending,enqueue,acknowledge,display} from './offline'
 import {choosePrinter,printUsb} from './printer'
 /// <reference types="vite/client" />
@@ -232,6 +233,54 @@ set({...counts,[p.id]:Number(counts[p.id]||0)+1});search('')
 const n=counts[p.id]??'',delta=round((n-p.qty)*1000)/1000
 return [p.name+' / '+p.unit,p.qty,<input type="number" min="0" step="any" value={n} onChange={e=>set({...counts,[p.id]:e.target.value===''?'':Number(e.target.value)})}/>,n===''?'—':delta,n===''?'—':rs(delta*p.cost)]}))}
 <div className="row"><input placeholder="Adjustment reason" value={reason} onChange={e=>why(e.target.value)}/><button className="green" disabled={busy||!reason} onClick={()=>submit({approve:true})}>Approve differences</button></div></>}
+function ProductImport({products,refresh,table}){
+ const picker=useRef<HTMLInputElement>(null),running=useRef(false)
+ const [preview,setPreview]=state<any>(null),[message,status]=state(''),[saving,setSaving]=state(false)
+ async function choose(file:File){
+  if(!file||running.current)return
+  setPreview(null);status('')
+  try{
+   const result=readProducts(await file.text(),products)
+   setPreview({...result,file:file.name})
+  }catch(e){status(e.message)}
+ }
+ async function saveProducts(){
+  if(running.current)return
+  running.current=true;setSaving(true)
+  const session=token
+  let count=0,skipped=0
+  try{
+   const current=await refresh()
+   if(!current||current.offline)throw Error('Connect and sign in to import products.')
+   const key=v=>v.trim().replace(/\s+/g,' ').toLowerCase()
+   const names=new Set(current.products.map(p=>key(p.name))),codes=new Set(current.products.map(p=>key(p.barcode)))
+   for(const p of preview.products){
+    if(!session||session!==token)throw Error('Session ended')
+    if(names.has(key(p.name))||codes.has(key(p.barcode))){skipped++;continue}
+    status('Saving '+(count+1)+' · '+p.name)
+    await api('product',p)
+    count++
+   }
+   status('Added '+count+' products · '+(skipped+preview.issues.length)+' skipped')
+   setPreview(null)
+  }catch(e){status(count+' confirmed · '+e.message+' · Refresh and choose the file again to resume.');setPreview(null)}
+  finally{
+   try{if(token===session)await refresh()}catch{status(v=>v+' · Refresh inventory to verify stock.')}
+   running.current=false;setSaving(false)
+  }
+ }
+ return <section>
+  <input hidden style={{display:'none'}} type="file" accept=".csv,text/csv" ref={picker} onChange={e=>{choose(e.target.files[0]);e.target.value=''}}/>
+  <div className="row"><button disabled={saving} onClick={()=>picker.current.click()}>Import CSV</button><span role="status">{message}</span></div>
+  {preview&&<>
+   <h3>{preview.file} · {preview.products.length} new · {preview.issues.length} skipped</h3>
+   <p>Existing products stay unchanged. Stock comes from Synced Stock on Hand. The CSV contains no photos.</p>
+   {preview.issues.length>0&&<details><summary>Review skipped records</summary>{table(['Record','Name','Barcode','Reason'],preview.issues)}</details>}
+   <div style={{maxHeight:'32vh',overflow:'auto'}}>{table(['Name','Barcode','Category','Unit','Cost','Price','Regular','Stock','Min','Active'],preview.products.map(p=>[p.name,p.barcode,p.category,p.unit,p.cost,p.price,p.mrp,p.qty,p.min,p.disabled?'No':'Yes']))}</div>
+   <div className="row"><button className="green" disabled={saving||!preview.products.length} onClick={saveProducts}>Add {preview.products.length} products</button><button disabled={saving} onClick={()=>setPreview(null)}>Cancel</button></div>
+  </>}
+ </section>
+}
 function Workspace({d,si,notice,lock,refresh,toggle}){
 const admin=d.me.role==='ADMIN',t=(en,s)=>si?s:en
 const label=v=>si&&words[v]||v;const [page,go]=state(admin?5:0),[draft,setDraft]=state<any>(d.draft),[q,search]=state(''),[cat,category]=state(''),[selected,select]=state(0),[index,highlight]=state(0),[modal,open]=state<any>(null),[form,set]=state<any>({}),[from,since]=state(day(Date.now())),[to,until]=state(day(Date.now())),[busy,wait]=state(false)
@@ -409,7 +458,7 @@ return <div className="app"><nav><ShoppingBasket color="#c4f479"/>{nav.map(([nam
  if(m==='Card'&&v.method==='Split')return v.total-v.cash
  return (v.method==='Bank transfer'?'Bank Transfer':v.method)===m?v.total:0
 }))]))}</>}</>}
-{page===6&&<><div className="row"><input placeholder="Find a product" value={q} onChange={e=>search(e.target.value)}/><button className="green" onClick={()=>show('Product',{unit:'Each',qty:0,min:5})}><Plus/>New product</button><button onClick={()=>path(14)}>Physical stock count</button></div>{table(['Product','Category','Code','Stock','Cost','Price','Actions'],products.filter(match).map(p=>[<button onClick={()=>show('Product',p)}>{p.name}{p.disabled?' (inactive)':''}</button>,p.category,p.barcode,<b style={{color:p.qty<=p.min?'#bc4800':''}}>{p.qty} {p.unit}</b>,rs(p.cost),rs(p.price),<div className="row">{['Purchase','Count','Adjust'].map(a=><button key={a} onClick={()=>show(a,{id:p.id,cost:p.cost,name:p.name,qty:p.qty})}>{a}</button>)}</div>]))}
+{page===6&&<><div className="row"><input placeholder="Find a product" value={q} onChange={e=>search(e.target.value)}/><button className="green" onClick={()=>show('Product',{unit:'Each',qty:0,min:5})}><Plus/>New product</button><button onClick={()=>path(14)}>Physical stock count</button></div>{admin&&<ProductImport {...{products,refresh,table}}/>}{table(['Product','Category','Code','Stock','Cost','Price','Actions'],products.filter(match).map(p=>[<button onClick={()=>show('Product',p)}>{p.name}{p.disabled?' (inactive)':''}</button>,p.category,p.barcode,<b style={{color:p.qty<=p.min?'#bc4800':''}}>{p.qty} {p.unit}</b>,rs(p.cost),rs(p.price),<div className="row">{['Purchase','Count','Adjust'].map(a=><button key={a} onClick={()=>show(a,{id:p.id,cost:p.cost,name:p.name,qty:p.qty})}>{a}</button>)}</div>]))}
 <h3>Stock movements</h3>{table(['Time','Type','Product','Change','Reference','By'],history.filter(e=>['purchase','count','adjust'].includes(e.type)).reverse().map(e=>[date(e.time),e.type,e.data.name,e.data.delta,[e.data.supplier,e.data.reason].join(' '),e.name]))}</>}
 {page===8&&<><button className="green" onClick={()=>show('Expense')}>Record expense</button>{table(['Date','Expense','Amount'],history.filter(e=>e.type==='expense').map(e=>[date(e.time),e.data.name,rs(e.data.amount)]))}</>}
 {page===10&&<><button className="green" onClick={()=>show('Staff',{active:true})}>New cashier</button>{table(['Staff','Role','Status','PIN',''],d.staff.map(u=>[u.name,u.role,u.active?'Active':'Disabled',u.pin?'Set':'Not set',<button onClick={()=>show('Staff',{...u,pin:''})}>Edit / reset PIN</button>]))}</>}
