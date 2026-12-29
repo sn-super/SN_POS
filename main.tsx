@@ -113,6 +113,40 @@ function Pad({press,pin=false}){return <div className="pad">{[...'123456789',pin
 function Status({info}){const [online,set]=state(navigator.onLine);effect(()=>{const t=setInterval(()=>set(navigator.onLine),1500);return()=>clearInterval(t)},[])
 const label=desktop&&!online?'Local SQLite':online?info.sync||'Online':'Offline'
 return <div className="status"><i style={{background:({'Offline':'orange','Syncing':'dodgerblue','Sync error':'tomato'})[label]}}/>{label}{!info.dev&&info.pendingSales>0?' · '+info.pendingSales+' pending':''}<em/><Monitor size={17}/>{info.reg||'REG-01'}</div>}
+const wallpaperKey='sn.publicWallpaper'
+function rememberWallpaper(value){
+ try{
+  if(value?.startsWith('data:image/'))localStorage.setItem(wallpaperKey,value)
+  else localStorage.removeItem(wallpaperKey)
+ }catch{try{localStorage.removeItem(wallpaperKey)}catch{}}
+}
+function Wallpaper({src}){
+ const [failed,setFailed]=state('')
+ if(!src||failed===src)return null
+ return <img src={src} alt="" onError={()=>setFailed(src)}/>
+}
+async function fitWallpaper(file:File){
+ if(file.size>20000000)throw Error('Choose a photo smaller than 20 MB.')
+ const url=URL.createObjectURL(file)
+ try{
+  const image=new Image()
+  image.src=url
+  await image.decode()
+  const scale=Math.min(1,1800/Math.max(image.naturalWidth,image.naturalHeight))
+  const canvas=document.createElement('canvas')
+  canvas.width=Math.max(1,Math.round(image.naturalWidth*scale))
+  canvas.height=Math.max(1,Math.round(image.naturalHeight*scale))
+  const ctx=canvas.getContext('2d')
+  ctx.fillStyle='#155879'
+  ctx.fillRect(0,0,canvas.width,canvas.height)
+  ctx.drawImage(image,0,0,canvas.width,canvas.height)
+  for(const quality of [.87,.74,.6,.45,.3]){
+   const result=canvas.toDataURL('image/jpeg',quality)
+   if(result.startsWith('data:image/')&&result.length<620000)return result
+  }
+  throw Error('Choose a smaller photo.')
+ }finally{URL.revokeObjectURL(url)}
+}
 function Login({info,start,si}){
 const [now,time]=state(new Date()),[pin,tab]=state(!!info.enrolled&&recovery.type!=='recovery'),[digits,set]=state(''),[show,toggle]=state(false),[busy,wait]=state(false),[msg,message]=state(''),[reset,mode]=state(recovery.type==='recovery'?'recover':'')
 effect(()=>{const t=setInterval(()=>time(new Date()),1000);return()=>clearInterval(t)},[])
@@ -133,7 +167,7 @@ effect(()=>{if(!pin)return
 function handle(e){if(/^\d$/.test(e.key))key(e.key);if(e.key==='Backspace')key('←');if(e.key==='Escape')key('C');if(e.key==='Enter'){e.preventDefault();if(digits.length===6)login({pin:digits})}}
 window.addEventListener('keydown',handle);return()=>window.removeEventListener('keydown',handle)})
 const [clock,ampm]=now.toLocaleTimeString('en-US',{timeZone:tz,hour:'numeric',minute:'2-digit'}).split(' ')
-return <main className="login"><section className="photo"><img src={info.background||'/market.jpg'} onError={e=>{e.currentTarget.style.display='none'}}/><div className="brand"><ShoppingBasket/>SN SUPER MART<sup>SL</sup></div><div className="clock">{clock}<small>{ampm}</small><strong>{now.toLocaleDateString(si?'si-LK':'en-GB',{timeZone:tz,weekday:'long',day:'numeric',month:'long'}).replace(',','')}</strong></div></section>
+return <main className="login"><section className="photo"><Wallpaper src={info.background}/><div className="brand"><ShoppingBasket/>SN SUPER MART<sup>SL</sup></div><div className="clock">{clock}<small>{ampm}</small><strong>{now.toLocaleDateString(si?'si-LK':'en-GB',{timeZone:tz,weekday:'long',day:'numeric',month:'long'}).replace(',','')}</strong></div></section>
 <section className="auth"><Status info={info}/><form onSubmit={e=>{e.preventDefault();if(!pin)login(Object.fromEntries(new FormData(e.currentTarget)))}}>
 <div className="eyebrow">{info.sync==='Offline'?'OFFLINE CHECKOUT':'STAFF TERMINAL'}</div><h1>{reset?'Reset password':'Welcome back'}</h1><p>{info.sync==='Offline'?'Use your last online sign-in on this device.':pin?'Enter your staff PIN':'Sign in to SN Super Mart POS'}</p>
 <div className="tabs">{['Email','Staff PIN'].map((t,i)=><button key={t} type="button" className={pin===!!i&&!reset?'chosen':''} onClick={()=>{tab(!!i);set('');mode('');message('')}}>{i?<Grip/>:<Mail/>}{t}</button>)}</div>
@@ -205,8 +239,8 @@ const nav:any[]=[['New Sale',ShoppingCart,'නව විකිණීම'],['Held
 function App(){
 const [info,update]=state<any>({}),[d,data]=state<any>(null),[si,lang]=state(localStorage.lang==='si'),[note,tell]=state(''),timer=useRef<any>(0)
 const notice=m=>{tell(m);clearTimeout(timer.current);timer.current=setTimeout(()=>tell(''),3500)}
-async function refresh(){const t=token;if(!t)return;const v=await api('state',{active:Date.now()-last<10000});if(t===token&&v)data(v);return v}
-const lock=()=>{if(token)api('lock').catch(()=>{});token='';data(null);tell('');api('info').then(update).catch(e=>notice(e.message))}
+async function refresh(){const t=token;if(!t)return;const v=await api('state',{active:Date.now()-last<10000});if(t===token&&v){data(v);if(!v.offline&&v.settings&&(v.settings.background||'')!==(localStorage.getItem(wallpaperKey)||''))rememberWallpaper(v.settings.background)};return v}
+const lock=()=>{if(token)api('lock').catch(()=>{});token='';data(null);tell('');api('info').then(v=>{if(v.sync==='Offline'&&!v.background)v.background=localStorage.getItem(wallpaperKey);else rememberWallpaper(v.background);update(v)}).catch(e=>notice(e.message))}
 effect(()=>{lock()
 const resume=()=>{if(token&&!localLogin)refresh().catch(e=>e.message==='Session locked'?lock():notice(e.message))}
 window.addEventListener('online',resume);window.addEventListener('offline',resume)
@@ -533,15 +567,31 @@ modal==='Payment'?<>
 <Editor {...{modal,form,change,d,admin,send,busy,notice}}/>}
 </div></div>}</div>}
 function Editor({modal,form,change,d,admin,send,busy,notice}){
+const [preparing,preparePhoto]=state(false)
+
 const original=modal==='Refund'&&d.history.find(e=>e.id===form.id); const config={
 Product:'name si category barcode aliases? unit price mrp cost qty min image disabled',Staff:'name pin? active',Settings:'name address phone email? footer? minutes logo background',Purchase:'supplier amount cost paid? reason batch? expiry?',Count:'amount reason',Adjust:'amount reason',Supplier:'name contact? phone? address? email?', 'Customer details':'name phone?',Deposit:'name amount',Withdraw:'name amount',Expense:'name amount','Open shift':'amount','Close shift':'amount',Refund:'reason damaged'+(admin?'':' approval'),Transfer:'target'}
 const labels={si:'Sinhala name',qty:'Opening stock',price:'Selling price',min:'Low stock threshold',mrp:'MRP',minutes:'Auto lock (minutes, 0 = never)',pin:'New 6-digit PIN',approval:'Admin PIN',amount:({Count:'Physical stock',Adjust:'Stock change (+ / −)',Purchase:'Quantity received'})[modal]||'Amount (Rs.)',reason:modal==='Purchase'?'Invoice reference':'Reason'}
 const options={unit:['Each','kg','L'],supplier:d.suppliers?.map(s=>s.name),target:d.staff?.filter(u=>u.active).map(u=>u.id),minutes:[0,1,3,5,10,15]}
 const action=({'Customer details':'customer','Open shift':'open','Close shift':'close'})[modal]||modal.toLowerCase()
-return <form className="editor" onSubmit={e=>{e.preventDefault();send(action)}}>{['Count','Purchase','Adjust'].includes(modal)&&<b>{form.name} · {form.qty} on hand</b>}
+return <form className="editor" onSubmit={e=>{e.preventDefault();if(!preparing)send(action)}}>{['Count','Purchase','Adjust'].includes(modal)&&<b>{form.name} · {form.qty} on hand</b>}
 {original&&<><b>Return quantities · {original.data.invoice}</b>{original.data.items.map(p=><label key={p.id}>{p.name} ({p.unit})<input required type="number" min="0" step={p.unit==='Each'?1:0.001} value={form.counts[p.id]} onChange={e=>change('counts',{...form.counts,[p.id]:+e.target.value})}/></label>)}</>}{config[modal].split(' ').map(k=>{
 const f=k.replace('?',''),numeric='price mrp qty min cost amount paid'.split(' ').includes(f),secret=['pin','approval'].includes(f)
 if(f==='qty'&&form.id||f==='active'&&form.role==='ADMIN')return null
+if(f==='background')return <div className="wall-picker" key={k}>
+ <b>Lock screen wallpaper</b>
+ <div className="wall-sample"><Wallpaper src={form.background}/></div>
+ <input aria-label="Choose lock screen wallpaper" type="file" accept="image/*" disabled={preparing} onChange={async e=>{
+  const file=e.target.files[0]
+  e.target.value=''
+  if(!file)return
+  preparePhoto(true)
+  try{change('background',await fitWallpaper(file))}
+  catch{notice('Could not load photo. Try a JPG or PNG under 20 MB.')}
+  finally{preparePhoto(false)}
+ }}/>
+ {preparing?'Preparing photo…':form.background?<button type="button" onClick={()=>change('background','')}>Use default wallpaper</button>:null}
+ </div>
 return <label key={k}>{labels[f]||f}
-{f==='footer'?<textarea rows={4} value={form[f]??''} onChange={e=>change(f,e.target.value)}/>:options[f]?<select required value={form[f]??''} onChange={e=>change(f,f==='minutes'?+e.target.value:e.target.value)}><option value="">Select {f}</option>{options[f].map(v=><option value={v} key={v}>{f==='target'?d.staff.find(u=>u.id===v).name:v}</option>)}</select>:['image','logo','background'].includes(f)?<input type="file" accept="image/*" onChange={e=>{const file=e.target.files[0];if(!file)return;if(file.size>1500000)return notice('Choose an image under 1.5 MB');const reader=new FileReader();reader.onload=()=>change(f,reader.result);reader.readAsDataURL(file)}}/>:['active','disabled','damaged'].includes(f)?<input type="checkbox" checked={!!form[f]} onChange={e=>change(f,e.target.checked)}/>:<input required={!k.endsWith('?')} type={numeric?'number':f==='expiry'?'date':secret?'password':'text'} step="any" autoComplete="off" value={form[f]??''} onChange={e=>change(f,numeric&&e.target.value!==''?Number(e.target.value):e.target.value)}/>}</label>})}<button disabled={busy} className="primary">Save</button></form>}
+{f==='footer'?<textarea rows={4} value={form[f]??''} onChange={e=>change(f,e.target.value)}/>:options[f]?<select required value={form[f]??''} onChange={e=>change(f,f==='minutes'?+e.target.value:e.target.value)}><option value="">Select {f}</option>{options[f].map(v=><option value={v} key={v}>{f==='target'?d.staff.find(u=>u.id===v).name:v}</option>)}</select>:['image','logo','background'].includes(f)?<input type="file" accept="image/*" onChange={e=>{const file=e.target.files[0];if(!file)return;if(file.size>1500000)return notice('Choose an image under 1.5 MB');const reader=new FileReader();reader.onload=()=>change(f,reader.result);reader.readAsDataURL(file)}}/>:['active','disabled','damaged'].includes(f)?<input type="checkbox" checked={!!form[f]} onChange={e=>change(f,e.target.checked)}/>:<input required={!k.endsWith('?')} type={numeric?'number':f==='expiry'?'date':secret?'password':'text'} step="any" autoComplete="off" value={form[f]??''} onChange={e=>change(f,numeric&&e.target.value!==''?Number(e.target.value):e.target.value)}/>}</label>})}<button disabled={busy||preparing} className="primary">Save</button></form>}
 createRoot(document.getElementById('root')).render(<App/>)

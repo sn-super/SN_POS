@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1200" preserveAspectRatio="xMidYMid slice">
+ <defs>
+  <linearGradient id="sky" x2="0" y2="1">
+   <stop stop-color="#20215e"/><stop offset=".22" stop-color="#796be6"/><stop offset=".37" stop-color="#ff819d"/><stop offset=".49" stop-color="#ffca75"/><stop offset=".62" stop-color="#fff3af"/>
+  </linearGradient>
+  <radialGradient id="glow"><stop stop-color="#fffba1"/><stop offset="1" stop-color="#ff9c53" stop-opacity="0"/></radialGradient>
+  <linearGradient id="mist" x2=".8" y2=".3"><stop stop-color="#534297"/><stop offset="1" stop-color="#dd7099"/></linearGradient>
+  <linearGradient id="tea" x2="1" y2=".3"><stop stop-color="#088d8a"/><stop offset="1" stop-color="#a6f584"/></linearGradient>
+  <linearGradient id="hill" x2=".8" y2=".6"><stop stop-color="#4ce2ab"/><stop offset="1" stop-color="#006875"/></linearGradient>
+  <linearGradient id="night" x2="0" y2="1"><stop stop-color="#086676"/><stop offset="1" stop-color="#102449"/></linearGradient>
+ </defs>
+ <path fill="url(#sky)" d="M0 0H1000V1200H0z"/>
+ <circle cx="586" cy="510" r="365" fill="url(#glow)"/>
+ <circle cx="586" cy="510" r="110" fill="#fff9cc"/>
+ <path fill="#ffc3bb" opacity=".5" d="M0 328Q170 287 426 354L0 336M1000 400Q849 375 681 409L1000 415"/>
+ <path fill="none" stroke="#442c62" stroke-linecap="round" stroke-width="4" d="M321 404q14-3 24 8 4-13 18-16m8-24q10-3 16 5 3-9 11-11m-112 14q9-2 14 4 3-9 12-11"/>
+ <path fill="url(#mist)" d="M0 431Q81 406 240 525T538 580Q693 557 816 496T1000 446V1200H0"/>
+ <path fill="#5753a0" d="M1000 507C845 452 628 690 370 611S96 566 0 607V1200H1000"/>
+ <path fill="#246590" d="M0 515C224 518 378 737 721 641Q908 595 1000 650V1200H0"/>
+ <path fill="url(#tea)" d="M1000 555C820 535 708 698 424 721S136 705 0 820V1200H1000"/>
+ <path fill="url(#hill)" d="M0 640C240 559 437 807 779 821Q915 826 1000 764V1200H0"/>
+ <path fill="url(#night)" d="M1000 714C721 719 645 913 309 882Q87 865 0 776V1200H1000"/>
+ <path fill="#102743" d="M0 896C234 796 492 1050 1000 935V1200H0"/>
+</svg>

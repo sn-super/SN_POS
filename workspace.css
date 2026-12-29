@@ -22,3 +22,34 @@
     .offline-note { font-size:12px;flex-wrap:wrap }
   }
 }
+
+/* Local artwork stays behind the photo during decoding and offline sign-in. */
+.login .photo,.wall-sample{
+ background:#155879 url('./sunrise.svg') center / cover no-repeat;
+}
+.login .photo:after{
+ background:linear-gradient(180deg,#090e324f,transparent 33%,transparent 56%,#07122991);
+}
+.login .brand,.login .clock{text-shadow:0 2px 16px #06122e88}
+.wall-picker{display:grid;gap:10px;min-width:0}
+.wall-sample{height:150px;overflow:hidden;border-radius:14px}
+.wall-sample img{width:100%;height:100%;object-fit:cover}
+.wall-picker input{width:100%}
+.wall-picker button{min-height:44px}
+@media screen and (orientation:portrait) and (max-width:1100px){
+ .login{display:flex;flex-direction:column;min-height:100vh;min-height:100dvh}
+ .login .photo{padding:5%;min-height:clamp(180px,32svh,480px);gap:20px}
+ .login .photo img{object-position:center}
+ .login .clock{font-size:clamp(38px,7vw,76px)}
+ .login .auth{flex:1;padding:54px 6% 60px}
+ .login .auth .status{top:18px;right:6%;font-size:13px}
+ .login .auth footer{bottom:18px}
+}
+@media screen and (orientation:landscape) and (max-height:720px){
+ .login .auth{padding-block:44px}
+ .login .auth h1{font-size:32px;margin:6px 0}
+ .login .auth .tabs,.login .auth label{margin-top:14px}
+ .login .auth .dots{margin:12px 0}
+ .login .auth .pad button{min-height:44px}
+ .login .auth footer{bottom:10px}
+}
