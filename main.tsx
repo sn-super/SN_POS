@@ -57,7 +57,8 @@ const recovery=Object.fromEntries(new URLSearchParams(location.hash.slice(1)))
 if(recovery.type==='recovery')history.replaceState({},'','/')
 let current:any=null,localLogin=false,loading:any=null
 class ConnectionError extends Error{}
-let manualOffline=false
+let manualOffline=false,retryAfter=0
+window.addEventListener('online',()=>{retryAfter=0})
 const unavailable='No connection. Sales can continue offline. Other changes need internet.'
 async function remote(a,b:any={},session=token){
  if(a!=='lock'&&manualOffline)throw new ConnectionError(unavailable)
@@ -79,7 +80,7 @@ async function remote(a,b:any={},session=token){
 }
 async function readState(b,session){
  let offline=localLogin,error='',v=current
- if(!localLogin&&current?.hosted&&manualOffline)offline=true
+ if(!localLogin&&current?.hosted&&(manualOffline||Date.now()<retryAfter))offline=true
  if(!offline){
   try{
    // Retry only a read. Never replay a write on a transport failure.
@@ -149,7 +150,7 @@ async function api(a,b:any={}){
  }
  if(a==='lock'){
   forgetKey();catalogStatus('')
-  manualOffline=false
+  manualOffline=false;retryAfter=0
   const wasLocal=localLogin
   current=null;localLogin=false
   if(!wasLocal)return remote(a,b)
@@ -163,6 +164,7 @@ async function api(a,b:any={}){
   if(!(e instanceof ConnectionError)||!v?.hosted)throw e
   if(a==='draft')return
   if(a!=='sale')throw e
+  if(!manualOffline&&!localLogin)retryAfter=Date.now()+2000
   try{return await enqueue(v,b)}catch(err){
    if(err instanceof DOMException)throw Error('Device storage failed. Check sales before retrying.')
    throw err
@@ -368,7 +370,7 @@ function ProductImport({products,refresh,table}){
 function Workspace({d,si,notice,lock,refresh,toggle}){
 const [paused,pause]=state(false)
 function networkMode(value){
- manualOffline=value;pause(value)
+ manualOffline=value;pause(value);retryAfter=0
  refresh().catch(e=>notice(e.message))
 }
 const admin=d.me.role==='ADMIN',t=(en,s)=>si?s:en
