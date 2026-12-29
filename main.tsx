@@ -56,20 +56,34 @@ const recovery=Object.fromEntries(new URLSearchParams(location.hash.slice(1)))
 if(recovery.type==='recovery')history.replaceState({},'','/')
 let current:any=null,localLogin=false,loading:any=null
 class ConnectionError extends Error{}
+let retryAfter=0,manualOffline=false
+window.addEventListener('online',()=>{retryAfter=0})
+function disconnected(){return manualOffline||!navigator.onLine||Date.now()<retryAfter}
+const unavailable='No connection. Sales can continue offline. Other changes need internet.'
 async function remote(a,b:any={},session=token){
+ if(a!=='lock'&&(manualOffline||!navigator.onLine))throw new ConnectionError(unavailable)
+ const controller=new AbortController()
+ const timer=setTimeout(()=>controller.abort(),a==='draft'?1800:a==='state'&&current?4000:12000)
  let r,v
  try{
-  r=await fetch('/api/'+a,{method:'POST',headers:{'Content-Type':'application/json',Authorization:session},body:JSON.stringify(b),signal:AbortSignal.timeout(a==='sale'?12000:8000)})
+  r=await fetch('/api/'+a,{method:'POST',headers:{'Content-Type':'application/json',Authorization:session},body:JSON.stringify(b),signal:controller.signal})
   if(r.ok&&a==='backup')return r.blob()
   v=await r.json()
- }catch{throw new ConnectionError('Register unavailable. Check your connection.')}
- if(r.status>=500&&r.status!==503)throw new ConnectionError('Server unavailable. Try again when connected.')
+ }catch{
+  retryAfter=Date.now()+7000
+  throw new ConnectionError(unavailable)
+ }finally{clearTimeout(timer)}
+ if(r.status>=500&&!v?.error?.includes('administrator secrets')){
+  retryAfter=Date.now()+7000
+  throw new ConnectionError(unavailable)
+ }
+ retryAfter=0
  if(!r.ok)throw Error(v.error||'Register request declined')
  return v
 }
 async function readState(b,session){
  let offline=localLogin,error='',v=current
- if(!localLogin&&current?.hosted&&!navigator.onLine)offline=true
+ if(!localLogin&&current?.hosted&&disconnected())offline=true
  if(!offline){
   try{
    v=await remote('state',b,session)
@@ -93,7 +107,7 @@ async function readState(b,session){
     break
    }
   }
-  try{
+  if(!offline)try{
    const fresh=await remote('state',b,session)
    if(session!==token)return
    current=v=fresh
@@ -130,6 +144,7 @@ async function api(a,b:any={}){
  }
  if(a==='lock'){
   forgetKey();catalogStatus('')
+  manualOffline=false;retryAfter=0
   const wasLocal=localLogin
   current=null;localLogin=false
   if(!wasLocal)return remote(a,b)
@@ -137,7 +152,7 @@ async function api(a,b:any={}){
  }
  const v=current
  try{
-  if(localLogin||v?.hosted&&!navigator.onLine)throw new ConnectionError('This action needs a connection. Offline checkout is available.')
+  if(localLogin||v?.hosted&&disconnected())throw new ConnectionError('This action needs a connection. Offline checkout is available.')
   return await remote(a,b)
  }catch(e){
   if(!(e instanceof ConnectionError)||!v?.hosted)throw e
@@ -158,6 +173,7 @@ function Status({info}){const [online,set]=state(navigator.onLine);effect(()=>{c
 const label=desktop&&!online?'Local SQLite':online?info.sync||'Online':'Offline'
 return <div className="status"><i style={{background:({'Offline':'orange','Syncing':'dodgerblue','Sync error':'tomato'})[label]}}/>{label}{!info.dev&&info.pendingSales>0?' · '+info.pendingSales+' pending':''}<em/><Monitor size={17}/>{info.reg||'REG-01'}</div>}
 function Login({info,start,si}){
+const [direct,chooseOffline]=state(false)
 const [now,time]=state(new Date()),[pin,tab]=state(!!info.enrolled&&recovery.type!=='recovery'),[digits,set]=state(''),[show,toggle]=state(false),[busy,wait]=state(false),[msg,message]=state(''),[reset,mode]=state(recovery.type==='recovery'?'recover':'')
 effect(()=>{const t=setInterval(()=>time(new Date()),1000);return()=>clearInterval(t)},[])
 async function login(b){
@@ -167,7 +183,15 @@ try{
 
 
 if(reset){await api(reset,{...b,session:recovery});message(reset==='recover'?'Password changed. Sign in again.':'Check your email for a reset link.');mode('');recovery.type='';return}
-const u=await api('login',b);token=u.token;await start(u,b)
+manualOffline=direct;const u=await api('login',b);token=u.token
+try{await start(u,b)}catch(e){
+ if(!(e instanceof ConnectionError)||localLogin||desktop)throw e
+ const session=token
+ token=''
+ remote('lock',{},session).catch(()=>{})
+ current=await unlock(b);localLogin=true;token='offline'
+ await start({name:current.me.name},b)
+}
 }catch(e){message(e.message);set('')}finally{wait(false)}
 }
 function key(k){if(busy)return
@@ -180,6 +204,7 @@ const [clock,ampm]=now.toLocaleTimeString('en-US',{timeZone:tz,hour:'numeric',mi
 return <main className="login"><section className="photo"><div className="brand"><ShoppingBasket/>SN SUPER MART<sup>SL</sup></div><div className="clock">{clock}<small>{ampm}</small><strong>{now.toLocaleDateString(si?'si-LK':'en-GB',{timeZone:tz,weekday:'long',day:'numeric',month:'long'}).replace(',','')}</strong></div></section>
 <section className="auth"><Status info={info}/><form onSubmit={e=>{e.preventDefault();if(!pin)login(Object.fromEntries(new FormData(e.currentTarget)))}}>
 <div className="eyebrow">{info.sync==='Offline'?'OFFLINE CHECKOUT':'STAFF TERMINAL'}</div><h1>{reset?'Reset password':'Welcome back'}</h1><p>{info.sync==='Offline'?'Use your last online sign-in on this device.':pin?'Enter your staff PIN':'Sign in to SN Super Mart POS'}</p>
+{!desktop&&!reset&&localStorage.offlineLogin&&<label className="offline-toggle"><input type="checkbox" checked={direct} disabled={busy} onChange={e=>{chooseOffline(e.target.checked);tab(e.target.checked?localStorage.offlineLogin==='pin':!!info.enrolled);set('');message('')}}/> Work offline</label>}
 <div className="tabs">{['Email','Staff PIN'].map((t,i)=><button key={t} type="button" className={pin===!!i&&!reset?'chosen':''} onClick={()=>{tab(!!i);set('');mode('');message('')}}>{i?<Grip/>:<Mail/>}{t}</button>)}</div>
 {pin?<><div className="dots">{Array.from({length:6},(_,i)=><i key={i} className={digits.length>i?'filled':''}/>)}</div><Pad press={key} pin/></>:<>
 {reset!=='recover'&&<label>Email address<div><input type="email" required name="email" autoComplete="username" placeholder="Enter email address"/></div></label>}
@@ -335,6 +360,11 @@ function ProductImport({products,refresh,table}){
  </section>
 }
 function Workspace({d,si,notice,lock,refresh,toggle}){
+const [paused,pause]=state(false)
+function networkMode(value){
+ manualOffline=value;pause(value);retryAfter=0
+ refresh().catch(e=>notice(e.message))
+}
 const admin=d.me.role==='ADMIN',t=(en,s)=>si?s:en
 const label=v=>si&&words[v]||v;const [page,go]=state(admin?5:0),[draft,setDraft]=state<any>(d.draft),[q,search]=state(''),[cat,category]=state(''),[selected,select]=state(0),[index,highlight]=state(0),[modal,open]=state<any>(null),[form,set]=state<any>({}),[from,since]=state(day(Date.now())),[to,until]=state(day(Date.now())),[busy,wait]=state(false)
 const input=useRef<HTMLInputElement>(null),scan=useRef<HTMLInputElement>(null),buffer=useRef(''),clock=useRef(0),saving=useRef(false)
@@ -485,9 +515,9 @@ const nBills=bills.filter(e=>e.type==='sale').length
 const details=[['Credit issued (net)',rs(net(v=>v.credit||0))],['Invoices',nBills],['Average bill',rs(nBills?sales/nBills:0)],['Cash',rs(net(v=>v.cash))],['Card',rs(net(v=>['Split','Card'].includes(v.method)?v.total-v.cash:0))],['Bank / QR',rs(net(v=>['Bank transfer','Bank Transfer','QR'].includes(v.method)?v.total:0))],['Discounts',rs(net(v=>v.discount))],['Returns',rs(sum(bills.filter(e=>e.type==='refund'),e=>e.data.total))],['Expenses',rs(expenses)]]
 const headers=['Staff','Bills','Net sales','Cash','Other','Discounts','Refunds','Average']
 return <div className="app"><nav><ShoppingBasket color="#c4f479"/>{nav.map(([name,Icon],i)=>(admin||i<5)&&<button key={name} title={navName(i)} aria-label={navName(i)} className={page===i?'on':''} onClick={()=>path(i)}><Icon/></button>)}<div style={{flex:1}}/><button title="Shortcuts" onClick={()=>show('Shortcuts')}><Keyboard/></button><button title="Lock F6" onClick={lock}><LockKeyhole/></button></nav>
-<div className="workspace"><header><h2>{page===0?t('Create Transaction','නව විකිණීම'):navName(page)}</h2><Status info={d}/><button aria-label="Printer settings" title="Printer settings" onClick={()=>show('Printer')}><Printer/></button><button onClick={toggle}><Languages/>{si?'EN':'සිං'}</button><button onClick={lock}>{me.name}<LockKeyhole/></button></header>
+<div className="workspace"><header><h2>{page===0?t('Create Transaction','නව විකිණීම'):navName(page)}</h2><Status info={d}/>{d.hosted&&!localLogin&&<button className="offline-action" onClick={()=>networkMode(!paused)}>{paused?'Go online':'Work offline'}</button>}<button aria-label="Printer settings" title="Printer settings" onClick={()=>show('Printer')}><Printer/></button><button onClick={toggle}><Languages/>{si?'EN':'සිං'}</button><button onClick={lock}>{me.name}<LockKeyhole/></button></header>
 {(d.offline||d.localCount>0)&&<div className="offline-note"><Cloud/>{d.localCount||0} sales on this device · {d.localError||(localLogin?'Sign in online with the same account to sync':d.offline?'Offline · sales saved here until reconnection':'Waiting to sync')}
-{localLogin?<button onClick={lock}>Sign in</button>:<button onClick={()=>refresh().catch(e=>notice(e.message))}>Retry sync</button>}</div>}
+{localLogin?<button onClick={lock}>Sign in</button>:<button onClick={()=>networkMode(false)}>{paused?'Go online':'Retry sync'}</button>}</div>}
 {page===0?<div className="sale"><section className="catalog"><div className="row"><label className="search"><Search/><input inputMode="none" ref={input} value={q} placeholder={t('Search products… (F2)','භාණ්ඩ සොයන්න')} onChange={e=>{search(e.target.value);highlight(0);category('')}}/></label><label className="search"><ScanLine/><input inputMode="none" placeholder="Barcode or SKU" ref={scan}/></label><button className="green" onClick={()=>code(scan.current.value)}>Add</button><button onClick={()=>path(1)}><PauseCircle/>{navName(1)}</button></div>
 <div className="row scroll">{['',...new Set<string>(active.map(p=>p.category))].map(c=><button className={c===cat?'chosen':''} key={c} onClick={()=>{category(c);search('');highlight(0)}}>{label(c)||t('All products','සියලු භාණ්ඩ')}{c===cat&&<b>{visible.length}</b>}</button>)}</div>
 <div className="cards">{visible.map((p,i)=><button key={p.id} title={[p.name,p.si,rs(p.price)+' / '+p.unit,p.qty+' '+t('in stock','තොගයේ')].join(' · ')} className={'product '+(q&&i===index?'chosen':'')} onClick={()=>add(p)}><div className="image">{p.image?<img src={p.image} onError={e=>{if(!e.currentTarget.src.endsWith('/icon.svg'))e.currentTarget.src='/icon.svg'}}/>:<ShoppingBasket size={52}/>}<small className={p.qty<=p.min?'low':''}>{p.qty}</small></div><strong>{si?p.si:p.name}</strong><span>{si?p.name:p.si}</span><b>{rs(p.price)}{p.unit!=='Each'&&' / '+p.unit}</b><div><Plus/>{t('Add to cart','එකතු කරන්න')}</div></button>)}</div>{!visible.length&&<p>{products.length?'No matching products':'Add products in Inventory to start selling.'}</p>}</section>

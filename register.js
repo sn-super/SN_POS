@@ -34,7 +34,7 @@ if(hosted){
  db.exec('create table if not exists web_sessions(id text primary key, user text, data text)')
  if(!get('wallpaperRemoved')){
   db.transaction(()=>{
-   db.exec("update events set payload=json_remove(payload,'$.data.background') where json_extract(payload,'$.type')='settings' and json_type(payload,'$.data.background') is not null")
+   db.prepare("update events set payload=json_remove(payload,'$.data.background') where json_extract(payload,'$.type')='settings' and json_type(payload,'$.data.background') is not null").run()
    set('wallpaperRemoved',1)
   })()
  }

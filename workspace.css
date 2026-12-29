@@ -55,3 +55,8 @@
 .login .auth{grid-template-rows:1fr auto;padding-bottom:22px}
 .login .auth footer .install-pos button{border:1px solid #78a943;color:var(--lime);padding:7px 16px}
 .login .auth .install-pos{justify-content:center;text-align:center;width:100%}
+
+.auth .offline-toggle{display:flex;align-items:center;gap:8px;margin-top:12px;cursor:pointer}
+.auth .offline-toggle input{width:20px;height:20px;accent-color:var(--lime)}
+header .offline-action{font-size:12px;padding-inline:10px;white-space:nowrap}
+@media(max-width:1040px){.workspace>header{flex-wrap:wrap}}

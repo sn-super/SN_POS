@@ -66,3 +66,21 @@ assert.equal((await pending(after)).length,0)
 await call('lock')
 assert.equal((await call('state')).error,'Session locked')
 console.log('Verified session restart, manual lock, offline login, updated catalog and queued sale')
+
+import {stripTypeScriptTypes} from 'node:module'
+import * as storage from './offline.ts'
+const ui=fs.readFileSync('main.tsx','utf8')
+const apiSource=stripTypeScriptTypes(ui.slice(ui.indexOf('let current:any'),ui.indexOf('const round=n=>')))
+let attempts=0
+const sandbox={...storage,desktop:false,window:{addEventListener(){}},navigator:{onLine:true},localStorage,AbortController,setTimeout,clearTimeout,DOMException,token:'sample',catalog:'',catalogStatus(){},fetch:async()=>{attempts++;throw Error('Network down')},state:after}
+vm.runInNewContext(apiSource+'\ncurrent=state;globalThis.call=api',sandbox)
+const payload={lines:[{id:after.products[0].id,count:1}],total:15,received:15,method:'Cash'}
+const failed=await sandbox.call('sale',{...payload,request:crypto.randomUUID()})
+assert.equal(failed.data.provisional,true)
+assert.equal((await sandbox.call('state')).localCount,1)
+assert.equal(attempts,1)
+vm.runInNewContext('manualOffline=true;retryAfter=0',sandbox)
+await sandbox.call('sale',{...payload,request:crypto.randomUUID()})
+assert.equal((await sandbox.call('state')).localCount,2)
+assert.equal(attempts,1)
+console.log('Verified checkout on lost connection and manual offline mode with network indicator online')
