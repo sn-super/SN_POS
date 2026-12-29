@@ -162,3 +162,11 @@ nav button.on{background:var(--lime);color:#151515}
  .windows-print li{margin:6px 0}
  .windows-print a{color:#305b0f;text-decoration:underline}
 }
+@media print {
+ .app:has(>.print-job)>:not(.print-job){display:none!important}
+ .print-job[data-narrow="true"]{max-width:58mm}
+ .print-job[data-narrow="true"] .receipt{width:48mm;font-size:9px}
+ .print-job[data-narrow="true"] .stamp{flex-wrap:wrap}
+ .print-job[data-narrow="true"] .prices>:nth-child(2){padding-right:4px}
+ .print-job[data-narrow="true"] svg.bars{max-width:100%}
+}

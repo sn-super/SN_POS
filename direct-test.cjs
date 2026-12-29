@@ -24,6 +24,37 @@ await p.goto('http://localhost:5189')
 await p.getByPlaceholder('Enter email address').fill('test@example.org');await p.getByPlaceholder('Enter password').fill('notarealcredential');await p.locator('.auth .primary').click()
 const settings=()=>p.locator('header [aria-label="Printer settings"]').click()
 const print=()=>p.getByText('Print test slip',{exact:true}).click()
+if(process.argv[2]==='Windows'){
+ await p.emulateMedia({media:'print'})
+ await p.evaluate(()=>{
+  window.print=()=>{
+   const receipt=document.querySelector('.print-job .receipt')
+   window.slip={
+    invoice:receipt.textContent.includes('TEST-001'),
+    width:Math.round(receipt.getBoundingClientRect().width*25.4/96),
+    screen:!!document.querySelector('.workspace').offsetWidth,
+    dialog:!!document.querySelector('.dialog')
+   }
+   window.previews++
+  }
+ })
+ for(const [index,width] of [70,48].entries()){
+  await p.emulateMedia({media:'screen'})
+  await settings()
+  assert.equal(await p.getByLabel('Connection').inputValue(),'system')
+  assert.equal(await p.locator('a[download]').count(),0)
+  if(index)await p.getByLabel('Paper width').selectOption('384')
+  await p.emulateMedia({media:'print'})
+  await p.getByText('Print test slip',{exact:true}).evaluate(button=>button.click())
+  await p.waitForFunction(n=>window.previews===n,index+1)
+  assert.deepEqual(await p.evaluate(()=>window.slip),{invoice:true,width,screen:false,dialog:false})
+  assert.equal(await p.locator('.print-job').count(),0)
+ }
+ assert.equal(await p.evaluate(()=>window.picker),0)
+ assert.equal(p.context().pages().length,1)
+ console.log('Windows browser printed only the receipt for both roll sizes')
+ return
+}
 await settings();await print()
 await p.locator('.print-warning').waitFor()
 assert.equal(await p.locator('[role=dialog]').count(),0)

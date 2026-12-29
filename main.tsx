@@ -1,7 +1,7 @@
 import {Products,ProductEditor} from './Products'
 import {readProducts,billName} from './product-csv.js'
 import {prepare,updateCatalog,forgetKey,unlock,pending,enqueue,acknowledge,display} from './offline'
-import {choosePrinter,printUsb,windowsPrinter} from './printer'
+import {choosePrinter,printUsb} from './printer'
 /// <reference types="vite/client" />
 import React,{useState as state,useEffect as effect,useRef} from 'react'
 import {createRoot} from 'react-dom/client'
@@ -438,13 +438,13 @@ const v=String(form[field]||'')
 if(k==='←')return change(field,v.slice(0,-1))
 if(k==='C')return change(field,'')
 if((field==='approval'?/^\d{0,6}$/:/^\d{0,8}(\.\d{0,3})?$/).test(v+k))change(field,v+k)}
-const windows=/Windows/i.test(navigator.userAgent)||/^Win/.test(navigator.platform)
+const android=/Android/i.test(navigator.userAgent)
 const [printerList,setPrinterList]=state<any[]>([])
 const [printerName,selectPrinter]=state(localStorage.receiptPrinter||'')
 const readPrinters=()=>desktop.printers().then(setPrinterList).catch(e=>notice(e.message))
 effect(()=>{if(desktop&&modal==='Printer')void readPrinters()},[modal])
 const [failedPrint,setFailedPrint]=state<any>(null)
-const [driver,setDriver]=state(localStorage.snRoute==='windows'||(!localStorage.snRoute&&windows&&!localStorage.usbPrinter))
+const [systemPrint,setSystemPrint]=state(localStorage.snRoute==='system'||localStorage.snRoute==='windows'||(!localStorage.snRoute&&!android))
 const [paper,setPaper]=state(localStorage.paperDots||'576')
 const [usbStatus,setUsbStatus]=state('')
 const [connecting,setConnecting]=state(false)
@@ -465,9 +465,10 @@ effect(()=>{
    await Promise.all(Array.from(document.querySelectorAll<HTMLImageElement>('.print-job img')).map(i=>i.decode().catch(()=>{})))
    if(stopped)return
    if(desktop)await desktop.print(localStorage.receiptPrinter||'')
-   else await printUsb(document.querySelector('.print-job .receipt')!,driver)
+   else if(systemPrint)window.print()
+   else await printUsb(document.querySelector('.print-job .receipt')!)
    setFailedPrint(previous=>previous?.sale.data.invoice===printJob.sale.data.invoice?null:previous)
-   notice('Receipt sent · '+printJob.sale.data.invoice)
+   if(desktop||!systemPrint)notice('Receipt sent · '+printJob.sale.data.invoice)
   }catch(e){
    setFailedPrint({...printJob,reason:e.message||'Printer unavailable'})
   }finally{printing.current=false;queuePrint(null)}
@@ -585,8 +586,8 @@ return <div className="app"><nav><ShoppingBasket color="#c4f479"/>{nav.map(([nam
  </section>
  <section className="sn-tile">
   <h3><Printer/>Receipt printer</h3>
-  <strong>{desktop?printerName||'Windows default':driver?'Xprinter XP-80':localStorage.usbPrinterName||'USB printer'}</strong>
-  <p>{desktop?'Windows driver':(driver?'Windows helper':'Direct USB')+' · '+(paper==='384'?'58':'80')+' mm'} · No print preview</p>
+  <strong>{desktop?printerName||'Windows default':systemPrint?'System printer':localStorage.usbPrinterName||'USB printer'}</strong>
+  <p>{desktop?'Windows driver':(systemPrint?'Browser print dialog':'Direct USB')+' · '+(paper==='384'?'58':'80')+' mm'}</p>
   <div><button className="green" onClick={()=>show('Printer')}>Printer settings</button><button onClick={testSlip}>Print test slip</button></div>
  </section>
  <section className="sn-tile">
@@ -621,10 +622,10 @@ return <div className="app"><nav><ShoppingBasket color="#c4f479"/>{nav.map(([nam
  </section>
  </div>}
 </div>}</div>
-{printJob&&<div className="print-job"><Receipt {...printJob}/></div>}
+{printJob&&<div className="print-job" data-narrow={!desktop&&paper==='384'}><Receipt {...printJob}/></div>}
 {modal&&!printJob&&<div className={modal==='Product'?'shade pd-shade':'shade'}><div className="dialog" role="dialog" ><div className="spread"><h2>{modal==='Product'?(form.id?t('Edit product','භාණ්ඩය සංස්කරණය') : t('New product','නව භාණ්ඩයක්')):label(modal)}</h2><button aria-label="Close" onClick={()=>open(null)}><X/></button></div>
 {modal==='Printer'?<>
- <div className="printer-card"><Printer/><div><b>Xprinter · Thermal receipt</b><p>Windows USB or Android USB OTG</p></div></div>
+ <div className="printer-card"><Printer/><div><b>Thermal receipt printer</b><p>System printer or direct USB</p></div></div>
  {desktop?<div className="windows-print">
   <b>Windows desktop · Silent printing</b>
   <p>Choose the 80 mm Xprinter installed in Windows. Use the test slip before billing.</p>
@@ -635,23 +636,20 @@ return <div className="app"><nav><ShoppingBasket color="#c4f479"/>{nav.map(([nam
   </select></label>
   <button onClick={readPrinters}>Refresh printers</button>
  </div>:<>
-   <label>Connection<select value={driver?'windows':'usb'} onChange={e=>{localStorage.snRoute=e.target.value;setDriver(e.target.value==='windows');setUsbStatus('')}}>
-    <option value="usb">USB · Android OTG / WebUSB</option>
-    {windows&&<option value="windows">Windows default · Xprinter XP-80</option>}
+   <label>Connection<select value={systemPrint?'system':'usb'} onChange={e=>{localStorage.snRoute=e.target.value;setSystemPrint(e.target.value==='system');setUsbStatus('')}}>
+    <option value="system">System printer · Browser</option>
+    <option value="usb">Direct USB · WebUSB</option>
    </select></label>
    <div className="sn-grid">
     <label>Paper width<select value={paper} onChange={e=>{localStorage.paperDots=e.target.value;setPaper(e.target.value)}}><option value="576">80 mm · 576 dots</option><option value="384">58 mm · 384 dots</option></select></label>
-    <label>Feed after bill<select defaultValue={localStorage.snFeed||5} onChange={e=>localStorage.snFeed=e.target.value}>{[2,3,4,5,6,7,8].map(n=><option key={n} value={n}>{n} lines</option>)}</select></label>
+    {!systemPrint&&<label>Feed after bill<select defaultValue={localStorage.snFeed||5} onChange={e=>localStorage.snFeed=e.target.value}>{[2,3,4,5,6,7,8].map(n=><option key={n} value={n}>{n} lines</option>)}</select></label>}
    </div>
-   <label className="row"><input type="checkbox" defaultChecked={localStorage.snCut!=='off'} onChange={e=>localStorage.snCut=e.target.checked?'on':'off'}/>Cut paper after printing</label>
-   {driver?<div className="sn-help">
-    <b>Windows direct printing</b>
-    <p>Set XP-80 as your Windows default. Download and open the helper on this PC. Keep it running during your shift.</p>
-    <a href="/SN-Xprinter.exe" download>Download Windows helper</a>
-    <p>Allow local network access when prompted. Each print goes straight to the Windows queue.</p>
-    <button disabled={connecting} onClick={async()=>{setConnecting(true);try{setUsbStatus('Windows queue · '+await windowsPrinter())}catch(e){setUsbStatus(e.message)}finally{setConnecting(false)}}}>Check connection</button>
+   {systemPrint?<div className="sn-help">
+    <b>Print from your browser</b>
+    <p>Choose Print test slip, then select your receipt printer and the matching roll size in the print dialog. Set margins to None and turn off headers and footers.</p>
    </div>:<>
-   <p>Pair once in Chrome. Use a USB OTG cable on Android. If Windows controls the printer, choose Windows default above.</p>
+   <label className="row"><input type="checkbox" defaultChecked={localStorage.snCut!=='off'} onChange={e=>localStorage.snCut=e.target.checked?'on':'off'}/>Cut paper after printing</label>
+   <p>Pair once in Chrome. Use a USB OTG cable on Android. For a printer installed in Windows, choose System printer above.</p>
    <button disabled={connecting} onClick={async()=>{
     setConnecting(true);setUsbStatus('')
     try{setUsbStatus('USB connection verified · '+await choosePrinter())}
@@ -660,7 +658,7 @@ return <div className="app"><nav><ShoppingBasket color="#c4f479"/>{nav.map(([nam
    }}>{connecting?'Checking USB…':'Connect USB printer'}</button>
    </>}
    {usbStatus&&<p role="status">{usbStatus}</p>}
-  {!driver&&!usbStatus&&localStorage.usbPrinter&&<p>Saved printer · {localStorage.usbPrinterName||'USB printer'}</p>}
+  {!systemPrint&&!usbStatus&&localStorage.usbPrinter&&<p>Saved printer · {localStorage.usbPrinterName||'USB printer'}</p>}
  </>}
  <button className="primary" disabled={connecting} onClick={testSlip}><Printer/>Print test slip</button>
  <button onClick={reprint} disabled={!saleList.length}>Reprint last sale</button>
