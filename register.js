@@ -28,7 +28,26 @@ return Buffer.concat([cipher.update(data.subarray(12,-16)),cipher.final()]).toSt
 }
 const hash=pin=>{const salt=secret();return protect(salt+digest(pin,salt).toString('hex'))}
 const matches=(pin,encrypted)=>{const h=unprotect(encrypted);return h&&timingSafeEqual(digest(pin,h.slice(0,64)),Buffer.from(h.slice(64),'hex'))}
-const sessions=new Map()
+// Only store keyed session digests, outside register history and backups.
+const sessionId=t=>createHmac('sha256',key).update('session:'+t).digest('hex')
+if(hosted){
+ db.exec('create table if not exists web_sessions(id text primary key, user text, data text)')
+ if(!get('wallpaperRemoved')){
+  db.transaction(()=>{
+   db.exec("update events set payload=json_remove(payload,'$.data.background') where json_extract(payload,'$.type')='settings' and json_type(payload,'$.data.background') is not null")
+   set('wallpaperRemoved',1)
+  })()
+ }
+}
+const sessions=hosted?{
+ set(t,s){
+  db.prepare('insert into web_sessions values(?,?,?)').run(sessionId(t),s.id,JSON.stringify(s))
+  db.prepare('delete from web_sessions where user=? and rowid not in (select rowid from web_sessions where user=? order by rowid desc limit 32)').run(s.id,s.id)
+ },
+ get(t){return typeof t==='string'&&/^[a-f0-9]{64}$/.test(t)?JSON.parse(db.prepare('select data from web_sessions where id=?').get(sessionId(t))?.data||'null'):null},
+ delete(t){db.prepare('delete from web_sessions where id=?').run(sessionId(t))},
+ clear(){db.exec('delete from web_sessions')}
+}:new Map()
 let catalog,staff,history,settings,drafts,held,customers,suppliers,devices,revoked
 function apply(e){
 const {type,data:d,actor,id,register}=e
@@ -38,7 +57,7 @@ const old=catalog.get(d.id)
 if(!old||old.updated<=e.time)catalog.set(d.id,{...d,updated:e.time,qty:old?.qty??d.qty})
 }
 if(type==='staff'&&!(staff.get(d.id)?.updated>e.time))staff.set(d.id,{...d,updated:e.time})
-if(type==='settings'&&!(settings.updated>e.time))settings={...d,updated:e.time}
+if(type==='settings'){delete d.background;d.minutes=0;if(!(settings.updated>e.time))settings={...d,updated:e.time}}
 if(type==='draft'||type==='hold'||type==='resume'||type==='sale')drafts.set(register+actor,type==='draft'||type==='resume'?d:{})
 if(type==='hold')held.set(id,e)
 if(type==='resume')held.delete(d.holdId)
@@ -57,7 +76,7 @@ if(type!=='draft')history.push(e)
 }
 function replay(){
 catalog=new Map();staff=new Map();history=[];drafts=new Map();held=new Map();customers=[];suppliers=[];devices=new Map();revoked=new Set()
-settings={name:'SN Super Mart',address:'',phone:'',email:'',footer:'අප සමඟ ගනුදෙනු කළාට ස්තුතියි!',minutes:5}
+settings={name:'SN Super Mart',address:'',phone:'',email:'',footer:'අප සමඟ ගනුදෙනු කළාට ස්තුතියි!',minutes:0}
 for(const row of db.prepare('select payload from events order by rowid').iterate())apply(JSON.parse(row.payload))
 }
 replay()
@@ -107,7 +126,7 @@ function replicate(b,credential){
      valid(d.name);valid(d.id);valid(d.barcode);number(d.price);number(d.cost);number(d.mrp)
      check(![...catalog.values()].some(p=>p.id!==d.id&&p.barcode===d.barcode),'Another product has this barcode')
     }
-    if(e.type==='settings')check(valid(d.name)&&Number.isFinite(d.minutes))
+    if(e.type==='settings'){valid(d.name);delete d.background;d.minutes=0}
     if(['count','purchase','adjust'].includes(e.type))check(catalog.has(d.id)&&Number.isFinite(d.delta))
     if(e.type==='stocktake')check(Array.isArray(d.rows)&&d.rows.every(p=>catalog.has(p.id)&&Number.isFinite(p.delta)))
     if(db.prepare('insert or ignore into events values(?,?,1)').run(e.id,JSON.stringify(e)).changes)apply(e)
@@ -175,7 +194,7 @@ const u=/^\d{6}$/.test(pin)&&[...staff.values()].find(u=>u.active&&matches(pin,u
 if(!u){failure();throw Error('Incorrect PIN. Please try again.')}
 set('fails',0);return u
 }
-const publicInfo=()=>({reg,enrolled:!!get('ready'),background:settings.background,minutes:settings.minutes,hosted,desktop,dev,sync:busy?'Syncing':error?'Sync error':'Online'})
+const publicInfo=()=>({reg,enrolled:!!get('ready'),minutes:0,hosted,desktop,dev,sync:busy?'Syncing':error?'Sync error':'Online'})
 return async function handle(req,res){
 const a=req.params.action,b=req.body,token=req.headers.authorization
 try{
@@ -217,7 +236,7 @@ if(!get('ready')){check(!busy,'Enrollment in progress');check(b.authorize,'Autho
 u=staff.get('Admin');check(u?.active);set('fails',0)
 }
 const t=secret()
-sessions.set(t,{id:u.id,version:u.updated,last:Date.now(),online:!b.pin?Date.now():0})
+sessions.set(t,{id:u.id,version:u.updated,online:!b.pin?Date.now():0})
 record('login',{},u);return res.json({token:t,name:u.name,role:u.role})
 }
 if(a==='reset'){
@@ -233,8 +252,8 @@ check(!error&&data.user?.id===env.ADMIN_ID)
 check(!(await client.updateUser({password:b.password})).error);sessions.clear();return res.json({})
 }
 const s=sessions.get(token),u=staff.get(s?.id)
-check(u?.active&&u.updated===s.version&&(!settings.minutes||Date.now()-s.last<settings.minutes*60000),'Session locked')
-if(a!=='state'||b.active)s.last=Date.now()
+check(u?.active&&u.updated===s.version,'Session locked')
+
 const admin=u.role==='ADMIN',own=e=>e.actor===u.id,local=e=>e.register===reg
 if(hosted&&a==='pair-terminal'){check(admin&&s.online&&Date.now()-s.online<300000);return res.json(pair(b))}
 const list=[...catalog.values()]
@@ -357,7 +376,7 @@ if(old?.id===u.id)s.version=staff.get(u.id).updated
 return {}
 }
 if(a==='transfer'){check(held.has(b.id)&&staff.get(b.target)?.active);return write(a,{holdId:b.id,target:b.target})}
-if(a==='settings'){const {address,phone,email,footer,logo,background}=b;return write(a,{name:valid(b.name),address,phone,email,footer,logo,background,minutes:number(b.minutes)})}
+if(a==='settings'){const {address,phone,email,footer,logo}=b;return write(a,{name:valid(b.name),address,phone,email,footer,logo,minutes:0})}
 if(a==='supplier')return write(a,{name:valid(b.name),phone:b.phone,email:b.email,address:b.address,contact:b.contact})
 if(a==='expense')return write(a,{name:valid(b.name),amount:number(b.amount,0.01)})
 const p=catalog.get(b.id)

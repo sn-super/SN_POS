@@ -1,46 +1,46 @@
-const cacheName='sn-shell-v6'
+const cacheName='sn-shell-dev-version'
+const bundle=/*bundle*/[]
 self.addEventListener('install',event=>event.waitUntil((async()=>{
  const cache=await caches.open(cacheName)
- const response=await fetch('/',{cache:'reload'})
- if(!response.ok)throw Error('Cannot load register')
- const html=await response.clone().text()
- const assets=Array.from(html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g),m=>m[1])
- await cache.addAll([...assets,'/icon.svg','/manifest.webmanifest'])
- for(const file of assets.filter(x=>x.endsWith('.css'))){
-  const css=await (await cache.match(file)).text()
-  const fonts=Array.from(new Set(Array.from(css.matchAll(/url\(["']?(\/assets\/[^"')]+\.woff2)/g),m=>m[1])))
-  await cache.addAll(fonts.filter(f=>/sinhala|latin-/.test(f)))
+ if(!bundle.length)throw Error('Use the production build')
+ // No activation until every offline dependency is present.
+ for(let i=0;i<bundle.length;i+=8){
+  await cache.addAll(bundle.slice(i,i+8).map(path=>new Request(path,{cache:'reload'})))
  }
- await cache.put('/',response)
  await self.skipWaiting()
 })()))
-self.addEventListener('activate',event=>event.waitUntil(self.clients.claim()))
+self.addEventListener('activate',event=>event.waitUntil((async()=>{
+ await self.clients.claim()
+ for(const key of await caches.keys())if(key.startsWith('sn-shell-')&&key!==cacheName)await caches.delete(key)
+})()))
+self.addEventListener('message',event=>{
+ if(event.data==='offline-check')event.waitUntil((async()=>{
+  const cache=await caches.open(cacheName)
+  const ok=(await Promise.all(bundle.map(path=>cache.match(path)))).every(Boolean)
+  event.ports[0]?.postMessage(ok)
+ })())
+})
 self.addEventListener('fetch',event=>{
- const r=event.request,url=new URL(r.url)
- if(r.method!=='GET'||url.pathname.startsWith('/api/')||url.pathname.startsWith('/windows/'))return
- if(url.origin!==location.origin){
-  if(url.origin==='https://cargillsonline.com'&&r.destination==='image'){
-   event.respondWith((async()=>{
-    const cache=await caches.open(cacheName)
-    const past=await cache.match(r)
-    if(past)return past
-    const response=await fetch(r)
-    if(response.ok||response.type==='opaque')await cache.put(r,response.clone()).catch(()=>{})
-    return response
-   })())
-  }
+ const req=event.request,url=new URL(req.url)
+ if(req.method!=='GET')return
+ if(url.origin==='https://cargillsonline.com'&&req.destination==='image'){
+  event.respondWith((async()=>{
+   const cache=await caches.open('sn-photos')
+   const saved=await cache.match(req)
+   if(saved)return saved
+   const res=await fetch(req)
+   if(res.ok||res.type==='opaque')await cache.put(req,res.clone()).catch(()=>{})
+   return res
+  })())
   return
  }
+ if(url.origin!==location.origin||!bundle.includes(url.pathname))return
  event.respondWith((async()=>{
   const cache=await caches.open(cacheName)
-  const key=r.mode==='navigate'&&url.pathname==='/'?'/':r
-  const hit=await cache.match(key)
-  if(hit&&url.pathname.startsWith('/assets/'))return hit
-  try{
-   const res=await fetch(r)
-   if(res.ok)await cache.put(key,res.clone()).catch(()=>{})
-   if(!res.ok&&hit)return hit
-   return res
-  }catch{return hit||Response.error()}
+  const hit=await cache.match(url.pathname)
+  if(hit)return hit
+  const response=await fetch(req)
+  if(response.ok)await cache.put(url.pathname,response.clone()).catch(()=>{})
+  return response
  })())
 })

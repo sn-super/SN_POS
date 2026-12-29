@@ -1,5 +1,5 @@
 // Keep credentials and live bearer tokens out of storage. Offline unlock only
-// restores a time-limited cashier view, never an authenticated server session.
+// restores a cashier view, never an authenticated server session.
 const db = new Promise<IDBDatabase>((resolve,reject)=>{
  const req=indexedDB.open('sn-register',1)
  req.onupgradeneeded=()=>req.result.createObjectStore('local')
@@ -25,16 +25,39 @@ async function deviceKey(login:any,salt:Uint8Array<ArrayBuffer>){
  const key=await crypto.subtle.importKey('raw',encode(raw),'PBKDF2',false,['deriveKey'])
  return crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt,iterations:600000},key,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])
 }
+let generation=0,active:any=null,previous='',saving=Promise.resolve()
+export function forgetKey(){
+ generation++
+ active=null
+ previous=''
+}
 export async function prepare(login:any,v:any){
- const salt=random(16),iv=random(12)
+ forgetKey()
+ const id=generation,salt=random(16)
  const key=await deviceKey(login,salt)
- const snapshot={hosted:true,reg:v.reg,minutes:v.minutes||5,settings:v.settings,
-  me:{...v.me,role:'USER'},products:v.products.map(({cost,...product})=>product),
+ if(id!==generation)return
+ active={id,key,salt,user:v.me.id,reg:v.reg,mode:login.pin?'pin':'email'}
+ await updateCatalog(v)
+}
+export function updateCatalog(v:any){
+ const a=active
+ if(!a||a.user!==v.me.id||a.reg!==v.reg||v.offline)return Promise.resolve()
+ const {background, ...settings}=v.settings
+ const raw=JSON.stringify({hosted:true,reg:v.reg,settings,
+  me:{...v.me,role:'USER'},products:v.products.map(({cost,...p})=>p),
   customers:v.customers.map(({name,id})=>({name,id})),history:[],draft:{},held:[],
-  pending:0,pendingSales:0,expires:Date.now()+12*3600000}
- const data=await crypto.subtle.encrypt({name:'AES-GCM',iv},key,encode(JSON.stringify(snapshot)))
- await put('unlock',{salt,iv,data})
- localStorage.offlineLogin=login.pin?'pin':'email'
+  pending:0,pendingSales:0})
+ if(previous===raw)return saving
+ previous=raw
+ saving=saving.catch(()=>{}).then(async()=>{
+  if(a!==active)return
+  const iv=random(12)
+  const data=await crypto.subtle.encrypt({name:'AES-GCM',iv},a.key,encode(raw))
+  if(a!==active)return
+  await put('unlock',{salt:a.salt,iv,data})
+  localStorage.offlineLogin=a.mode
+ }).catch(e=>{if(a===active)previous='';throw e})
+ return saving
 }
 export async function unlock(login:any){
  const saved=await get('unlock')
@@ -51,7 +74,8 @@ export async function unlock(login:any){
   localStorage.nextUnlock=String(Date.now()+(n>=5?30000:1000))
   throw Error('Use the last successful sign-in on this device.')
  }
- if(v.expires<Date.now())throw Error('Offline access expired. Sign in online to renew it.')
+ if(v.expires&&v.expires<Date.now())throw Error('Sign in online once to update offline checkout.')
+ if(v.settings)delete v.settings.background
  localStorage.failedUnlocks='0'
  return v
 }

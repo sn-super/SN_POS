@@ -1,5 +1,5 @@
 import {readProducts,billName} from './product-csv.js'
-import {prepare,unlock,pending,enqueue,acknowledge,display} from './offline'
+import {prepare,updateCatalog,forgetKey,unlock,pending,enqueue,acknowledge,display} from './offline'
 import {choosePrinter,printUsb} from './printer'
 /// <reference types="vite/client" />
 import React,{useState as state,useEffect as effect,useRef} from 'react'
@@ -12,8 +12,46 @@ import '@fontsource/noto-sans-sinhala/700.css'
 import './style.css'
 import './workspace.css'
 const desktop=(window as any).snDesktop
-if(!desktop&&'serviceWorker'in navigator)navigator.serviceWorker.register('/sw.js')
-let token='',last=Date.now(),write=Promise.resolve<any>(null)
+try{localStorage.removeItem('sn.publicWallpaper')}catch{}
+let promptInstall:any=null
+let shell='Preparing offline app…',catalog=''
+const notifySetup=()=>window.dispatchEvent(new Event('pos-setup'))
+function catalogStatus(value){if(catalog!==value){catalog=value;notifySetup()}}
+if(!desktop){
+ window.addEventListener('beforeinstallprompt',event=>{event.preventDefault();promptInstall=event;notifySetup()})
+ window.addEventListener('appinstalled',()=>{promptInstall=null;notifySetup()})
+ if('serviceWorker'in navigator){
+  async function checkShell(){
+   const reg=await navigator.serviceWorker.ready
+   const channel=new MessageChannel()
+   channel.port1.onmessage=e=>{shell=e.data?'App saved on device':'Reconnect and reload to finish setup';notifySetup();channel.port1.close()}
+   reg.active?.postMessage('offline-check',[channel.port2])
+  }
+  navigator.serviceWorker.addEventListener('controllerchange',checkShell)
+  navigator.serviceWorker.register('/sw.js',{updateViaCache:'none'}).then(checkShell).catch(()=>{shell='Offline setup failed. Reopen online.';notifySetup()})
+ }else shell='Offline setup requires a secure browser'
+}
+function InstallApp(){
+ const [,tick]=state(0),[help,showHelp]=state(false)
+ effect(()=>{const update=()=>tick(v=>v+1);window.addEventListener('pos-setup',update);update();return()=>window.removeEventListener('pos-setup',update)},[])
+ if(desktop)return null
+ const installed=window.matchMedia('(display-mode: standalone)').matches
+ async function install(){
+  navigator.storage?.persist?.().catch(()=>{})
+  const event=promptInstall
+  if(!event){showHelp(!help);return}
+  promptInstall=null
+  try{await event.prompt();await event.userChoice}catch{showHelp(true)}
+  notifySetup()
+ }
+ return <div className="install-pos">
+  {!installed&&<button type="button" onClick={install}>Install POS</button>}
+  <span role="status">{shell}{catalog?' · '+catalog:''}</span>
+  {help&&<small>In Android Chrome, tap ⋮ → Add to Home screen → Install. Open the app and sign in online once.</small>}
+ </div>
+}
+
+let token='',write=Promise.resolve<any>(null)
 const recovery=Object.fromEntries(new URLSearchParams(location.hash.slice(1)))
 if(recovery.type==='recovery')history.replaceState({},'','/')
 let current:any=null,localLogin=false,loading:any=null
@@ -31,7 +69,8 @@ async function remote(a,b:any={},session=token){
 }
 async function readState(b,session){
  let offline=localLogin,error='',v=current
- if(!localLogin){
+ if(!localLogin&&current?.hosted&&!navigator.onLine)offline=true
+ if(!offline){
   try{
    v=await remote('state',b,session)
    if(session!==token)return
@@ -39,7 +78,7 @@ async function readState(b,session){
   }catch(e){if(!(e instanceof ConnectionError)||!v?.hosted)throw e;offline=true}
  }
  if(!v?.hosted)return v
- if(v.expires&&v.expires<Date.now())throw Error('Session locked')
+
  let rows=await pending(v)
  if(!offline&&rows.length){
   for(const row of rows){
@@ -60,6 +99,10 @@ async function readState(b,session){
    current=v=fresh
    rows=await pending(v)
   }catch(e){if(!(e instanceof ConnectionError))throw e;offline=true}
+ }
+ if(!offline&&catalog&&!catalog.startsWith("Saving")){
+  try{await updateCatalog(v);if(token===session)catalogStatus('Offline checkout ready · '+v.products.filter(p=>!p.disabled).length+' active')}
+  catch{catalogStatus('Catalog not saved. Check device storage.')}
  }
  return display(v,rows,offline,error)
 }
@@ -86,6 +129,7 @@ async function api(a,b:any={}){
   loading={session,promise};return promise
  }
  if(a==='lock'){
+  forgetKey();catalogStatus('')
   const wasLocal=localLogin
   current=null;localLogin=false
   if(!wasLocal)return remote(a,b)
@@ -113,40 +157,6 @@ function Pad({press,pin=false}){return <div className="pad">{[...'123456789',pin
 function Status({info}){const [online,set]=state(navigator.onLine);effect(()=>{const t=setInterval(()=>set(navigator.onLine),1500);return()=>clearInterval(t)},[])
 const label=desktop&&!online?'Local SQLite':online?info.sync||'Online':'Offline'
 return <div className="status"><i style={{background:({'Offline':'orange','Syncing':'dodgerblue','Sync error':'tomato'})[label]}}/>{label}{!info.dev&&info.pendingSales>0?' · '+info.pendingSales+' pending':''}<em/><Monitor size={17}/>{info.reg||'REG-01'}</div>}
-const wallpaperKey='sn.publicWallpaper'
-function rememberWallpaper(value){
- try{
-  if(value?.startsWith('data:image/'))localStorage.setItem(wallpaperKey,value)
-  else localStorage.removeItem(wallpaperKey)
- }catch{try{localStorage.removeItem(wallpaperKey)}catch{}}
-}
-function Wallpaper({src}){
- const [failed,setFailed]=state('')
- if(!src||failed===src)return null
- return <img src={src} alt="" onError={()=>setFailed(src)}/>
-}
-async function fitWallpaper(file:File){
- if(file.size>20000000)throw Error('Choose a photo smaller than 20 MB.')
- const url=URL.createObjectURL(file)
- try{
-  const image=new Image()
-  image.src=url
-  await image.decode()
-  const scale=Math.min(1,1800/Math.max(image.naturalWidth,image.naturalHeight))
-  const canvas=document.createElement('canvas')
-  canvas.width=Math.max(1,Math.round(image.naturalWidth*scale))
-  canvas.height=Math.max(1,Math.round(image.naturalHeight*scale))
-  const ctx=canvas.getContext('2d')
-  ctx.fillStyle='#155879'
-  ctx.fillRect(0,0,canvas.width,canvas.height)
-  ctx.drawImage(image,0,0,canvas.width,canvas.height)
-  for(const quality of [.87,.74,.6,.45,.3]){
-   const result=canvas.toDataURL('image/jpeg',quality)
-   if(result.startsWith('data:image/')&&result.length<620000)return result
-  }
-  throw Error('Choose a smaller photo.')
- }finally{URL.revokeObjectURL(url)}
-}
 function Login({info,start,si}){
 const [now,time]=state(new Date()),[pin,tab]=state(!!info.enrolled&&recovery.type!=='recovery'),[digits,set]=state(''),[show,toggle]=state(false),[busy,wait]=state(false),[msg,message]=state(''),[reset,mode]=state(recovery.type==='recovery'?'recover':'')
 effect(()=>{const t=setInterval(()=>time(new Date()),1000);return()=>clearInterval(t)},[])
@@ -167,7 +177,7 @@ effect(()=>{if(!pin)return
 function handle(e){if(/^\d$/.test(e.key))key(e.key);if(e.key==='Backspace')key('←');if(e.key==='Escape')key('C');if(e.key==='Enter'){e.preventDefault();if(digits.length===6)login({pin:digits})}}
 window.addEventListener('keydown',handle);return()=>window.removeEventListener('keydown',handle)})
 const [clock,ampm]=now.toLocaleTimeString('en-US',{timeZone:tz,hour:'numeric',minute:'2-digit'}).split(' ')
-return <main className="login"><section className="photo"><Wallpaper src={info.background}/><div className="brand"><ShoppingBasket/>SN SUPER MART<sup>SL</sup></div><div className="clock">{clock}<small>{ampm}</small><strong>{now.toLocaleDateString(si?'si-LK':'en-GB',{timeZone:tz,weekday:'long',day:'numeric',month:'long'}).replace(',','')}</strong></div></section>
+return <main className="login"><section className="photo"><div className="brand"><ShoppingBasket/>SN SUPER MART<sup>SL</sup></div><div className="clock">{clock}<small>{ampm}</small><strong>{now.toLocaleDateString(si?'si-LK':'en-GB',{timeZone:tz,weekday:'long',day:'numeric',month:'long'}).replace(',','')}</strong></div></section>
 <section className="auth"><Status info={info}/><form onSubmit={e=>{e.preventDefault();if(!pin)login(Object.fromEntries(new FormData(e.currentTarget)))}}>
 <div className="eyebrow">{info.sync==='Offline'?'OFFLINE CHECKOUT':'STAFF TERMINAL'}</div><h1>{reset?'Reset password':'Welcome back'}</h1><p>{info.sync==='Offline'?'Use your last online sign-in on this device.':pin?'Enter your staff PIN':'Sign in to SN Super Mart POS'}</p>
 <div className="tabs">{['Email','Staff PIN'].map((t,i)=><button key={t} type="button" className={pin===!!i&&!reset?'chosen':''} onClick={()=>{tab(!!i);set('');mode('');message('')}}>{i?<Grip/>:<Mail/>}{t}</button>)}</div>
@@ -176,7 +186,7 @@ return <main className="login"><section className="photo"><Wallpaper src={info.b
 {reset!=='reset'&&<label>{!desktop&&!info.hosted&&!reset&&<button type="button" className="forgot" onClick={()=>{mode('reset');message('')}}>Forgot password?</button>}{reset?'New password':'Password'}<div><input required autoComplete={reset?'new-password':'current-password'} name="password" placeholder="Enter password" type={show?'text':'password'}/><button type="button" aria-label="Show or hide password" onClick={()=>toggle(!show)}>{show?<EyeOff/>:<Eye/>}</button></div></label>}
 {!info.hosted&&info.enrolled===false&&!reset&&<label><input required type="checkbox" name="authorize"/> {desktop?'Pair this PC with SN POS and enable offline login':('Authorize '+info.reg+' for offline use')}</label>}</>}
 {msg&&<aside role="alert">{msg}</aside>}<button className="primary" disabled={busy} onClick={()=>{if(pin&&digits.length<6)message('Enter all six digits.')}}>{busy?'Please wait…':reset==='reset'?'Send reset link':reset?'Save password':'Sign in'}<ArrowRight/></button>
-</form><footer><LockKeyhole size={15}/>Authorized staff only</footer></section></main>}
+</form><footer><InstallApp/></footer></section></main>}
 const thanks='අප සමඟ ගනුදෙනු කළාට ස්තුතියි!'
 function receiptFooter(footer=''){
  const tail=footer.replace(/^(?:Thanks for shopping with us!|අප සමඟ ගනුදෙනු කළාට ස්තුතියි!)/i,'').trim()
@@ -239,15 +249,24 @@ const nav:any[]=[['New Sale',ShoppingCart,'නව විකිණීම'],['Held
 function App(){
 const [info,update]=state<any>({}),[d,data]=state<any>(null),[si,lang]=state(localStorage.lang==='si'),[note,tell]=state(''),timer=useRef<any>(0)
 const notice=m=>{tell(m);clearTimeout(timer.current);timer.current=setTimeout(()=>tell(''),3500)}
-async function refresh(){const t=token;if(!t)return;const v=await api('state',{active:Date.now()-last<10000});if(t===token&&v){data(v);if(!v.offline&&v.settings&&(v.settings.background||'')!==(localStorage.getItem(wallpaperKey)||''))rememberWallpaper(v.settings.background)};return v}
-const lock=()=>{if(token)api('lock').catch(()=>{});token='';data(null);tell('');api('info').then(v=>{if(v.sync==='Offline'&&!v.background)v.background=localStorage.getItem(wallpaperKey);else rememberWallpaper(v.background);update(v)}).catch(e=>notice(e.message))}
-effect(()=>{lock()
-const resume=()=>{if(token&&!localLogin)refresh().catch(e=>e.message==='Session locked'?lock():notice(e.message))}
-window.addEventListener('online',resume);window.addEventListener('offline',resume)
-return()=>{window.removeEventListener('online',resume);window.removeEventListener('offline',resume)}},[]);effect(()=>{const active=()=>last=Date.now();window.addEventListener('keydown',active);window.addEventListener('pointerdown',active);const t=setInterval(()=>{if(token){if(d?.minutes&&Date.now()-last>=60000*d.minutes)lock();else refresh().catch(e=>e.message==='Session locked'?lock():notice(e.message))}},8000)
-return()=>{clearInterval(t);window.removeEventListener('keydown',active);window.removeEventListener('pointerdown',active)}},[d?.minutes])
-return <>{note&&<div className="toast">{note}</div>}{d?<Workspace {...{d,si,notice,lock,refresh}} toggle={()=>{localStorage.lang=si?'en':'si';lang(!si)}}/>:<Login key={String(info.enrolled)} {...{info,si}} start={async (u,login)=>{last=Date.now();const v=await refresh()
-if(v?.hosted&&!localLogin)prepare(login,v).catch(()=>notice('Offline sign-in could not be saved on this device.'))
+async function refresh(){const t=token;if(!t)return;const v=await api('state');if(t===token&&v)data(v);return v}
+const lock=()=>{if(token)api('lock').catch(()=>{});token='';data(null);tell('');api('info').then(update).catch(e=>notice(e.message))}
+effect(()=>{
+ lock()
+ const resume=()=>{if(token)refresh().catch(e=>e.message==='Session locked'?lock():notice(e.message))}
+ window.addEventListener('online',resume);window.addEventListener('offline',resume)
+ const timer=setInterval(resume,8000)
+ return()=>{clearInterval(timer);window.removeEventListener('online',resume);window.removeEventListener('offline',resume)}
+},[])
+return <>{note&&<div className="toast">{note}</div>}{d?<Workspace {...{d,si,notice,lock,refresh}} toggle={()=>{localStorage.lang=si?'en':'si';lang(!si)}}/>:<Login key={String(info.enrolled)} {...{info,si}} start={async (u,login)=>{const v=await refresh()
+if(v?.hosted&&!localLogin){
+ catalogStatus('Saving offline catalog…')
+ const session=token
+ try{
+  await prepare(login,current)
+  if(session===token){await updateCatalog(current);catalogStatus('Offline checkout ready · '+current.products.filter(p=>!p.disabled).length+' active')}
+ }catch{if(session===token)catalogStatus('Catalog not saved. Check device storage.')}
+}
 notice(localLogin?'Offline checkout · sign in again when connected':'Welcome, '+u.name)}}/>}</>}
 function Stocktake({d,table,exportCSV,send,busy,notice}){
 const current=d.countDraft
@@ -282,7 +301,7 @@ function ProductImport({products,refresh,table}){
   if(running.current)return
   running.current=true;setSaving(true)
   const session=token
-  let count=0,skipped=0
+  let count=0,skipped=0,inactive=0
   try{
    const current=await refresh()
    if(!current||current.offline)throw Error('Connect and sign in to import products.')
@@ -293,9 +312,9 @@ function ProductImport({products,refresh,table}){
     if(names.has(key(p.name))||codes.has(key(p.barcode))){skipped++;continue}
     status('Saving '+(count+1)+' · '+p.name)
     await api('product',{...p,si:p.si.trim()||p.name})
-    count++
+    count++;if(p.disabled)inactive++
    }
-   status('Added '+count+' products · '+(skipped+preview.issues.length)+' skipped')
+   status('Saved '+count+' · '+(count-inactive)+' available in New Sale · '+inactive+' inactive · '+(skipped+preview.issues.length)+' skipped')
    setPreview(null)
   }catch(e){status(count+' confirmed · '+e.message+' · Refresh and choose the file again to resume.');setPreview(null)}
   finally{
@@ -304,11 +323,11 @@ function ProductImport({products,refresh,table}){
   }
  }
  return <section>
-  <input hidden style={{display:'none'}} type="file" accept=".csv,text/csv" ref={picker} onChange={e=>{choose(e.target.files[0]);e.target.value=''}}/>
-  <div className="row"><button disabled={saving} onClick={()=>picker.current.click()}>Import CSV · CSV ගොනුව එක් කරන්න</button><span role="status">{message}</span></div>
+  <input hidden style={{display:'none'}} type="file" accept=".csv,text/csv,application/vnd.ms-excel,text/plain" ref={picker} onChange={e=>{choose(e.target.files[0]);e.target.value=''}}/>
+  <div className="row"><button className="green" disabled={saving} onClick={()=>picker.current.click()}>Import CSV · CSV ගොනුව එක් කරන්න</button><span role="status">{message||products.length+' in Inventory · '+products.filter(p=>!p.disabled).length+' active'}</span></div>
   {preview&&<>
    <h3>{preview.file} · {preview.products.length} new · {preview.issues.length} skipped</h3>
-   <p>Review the bill names below. Known foods have Sinhala suggestions. Other names stay as supplied. Existing products stay unchanged. Blank barcodes use SN- plus the product ID.</p>
+   <p>Preview only. Tap Add products below to save. Review the bill names. Known foods have Sinhala suggestions. Other names stay as supplied. Existing products stay unchanged. Blank barcodes use SN- plus the product ID.</p>
    {preview.issues.length>0&&<details><summary>Review skipped records</summary>{table(['Record','Name','Barcode','Reason'],preview.issues)}</details>}
    <div style={{maxHeight:'32vh',overflow:'auto'}}>{table(['Product','බිල්පතේ නම · Bill name','Price','Stock','Barcode','Category','Unit','Cost','Regular','Min','Active'],preview.products.map((p,i)=>[p.name,<input lang="si" style={{minWidth:200}} aria-label={'Bill name for '+p.name} disabled={saving} value={p.si} placeholder={p.name} onChange={e=>{const si=e.target.value;setPreview(prev=>({...prev,products:prev.products.map((v,j)=>i===j?{...v,si}:v)}))}}/>,p.price,p.qty,p.barcode,p.category,p.unit,p.cost,p.mrp,p.min,p.disabled?'No':'Yes']))}</div>
    <div className="row"><button className="green" disabled={saving||!preview.products.length} onClick={saveProducts}>Add {preview.products.length} products</button><button disabled={saving} onClick={()=>setPreview(null)}>Cancel</button></div>
@@ -483,7 +502,7 @@ return <div className="app"><nav><ShoppingBasket color="#c4f479"/>{nav.map(([nam
 {page===4&&<>{opened&&<div className="row">Sales since opening · {rs(net(v=>v.total,history.slice(history.indexOf(shift)+1).filter(e=>e.actor===me.id&&e.register===d.reg&&['sale','refund'].includes(e.type))))}{admin&&<><button onClick={()=>show('Deposit')}>Deposit</button><button onClick={()=>show('Withdraw')}>Withdraw</button></>}</div>}<button className="green" onClick={()=>show(opened?'Close shift':'Open shift')}>{opened?'Close shift':'Open shift'}</button>{table(['Cashier','Register','Time','Shift','Cash','Expected','Variance'],history.filter(e=>['open','close'].includes(e.type)).reverse().map(e=>[e.name,e.register,date(e.time),e.type,rs(e.data.amount),e.type==='close'?rs(e.data.expected):'—',e.type==='close'?rs(e.data.amount-e.data.expected):'—']))}</>}
 {(page===5||page===9)&&<><div className="spread"><button className="primary" onClick={()=>path(0)}><ShoppingCart/>{navName(0)}<ArrowRight/></button>{range}</div>
 <div className="stats">{[[t('Sales','විකුණුම්'),rs(sales)],['Gross profit',rs(gross)],['Net profit',rs(gross-expenses)],['Stock value',rs(sum(products,p=>p.cost*p.qty))],['Low stock',low.length],['Pending sync',d.pending],...details].map(([k,v])=><section key={k}>{label(k)}<h2>{v}</h2></section>)}</div>
-{page===5?<><div className="row">{nav.slice(6).map(([label,Icon],i)=><button key={label} onClick={()=>path(i+6)}><Icon/>{navName(i+6)}</button>)}</div>{!!low.length&&<button onClick={()=>path(6)}>Check stock · {low.slice(0,6).map(p=>p.name+' ('+p.qty+')').join(', ')}</button>}<h3>Recent sales</h3>{salesTable(bills.filter(e=>e.type==='sale').slice(-10).reverse())}</>:<><div className="spread"><h3>Cashier performance</h3><button onClick={()=>exportCSV([headers,...reportRows])}>Export CSV</button></div>{table(headers,reportRows)}
+{page===5?<><InstallApp/>{admin&&<ProductImport {...{products,refresh,table}}/>}<div className="row">{nav.slice(6).map(([label,Icon],i)=><button key={label} onClick={()=>path(i+6)}><Icon/>{navName(i+6)}</button>)}</div>{!!low.length&&<button onClick={()=>path(6)}>Check stock · {low.slice(0,6).map(p=>p.name+' ('+p.qty+')').join(', ')}</button>}<h3>Recent sales</h3>{salesTable(bills.filter(e=>e.type==='sale').slice(-10).reverse())}</>:<><div className="spread"><h3>Cashier performance</h3><button onClick={()=>exportCSV([headers,...reportRows])}>Export CSV</button></div>{table(headers,reportRows)}
 <h3>Products sold</h3>{table(['Product','Quantity','Before bill discounts','Cost'],products.map(p=>{const line=v=>v.items.find(l=>l.id===p.id);return [p.name,net(v=>line(v)?.count||0),rs(net(v=>line(v)?.sum||0)),rs(net(v=>(line(v)?.count||0)*(line(v)?.cost||0)))]}).filter(r=>r[1]))}
 <h3>Categories</h3>{table(['Category','Before bill discounts','Cost'],[...new Set(bills.flatMap(e=>e.data.items.map(p=>p.category)))].map(c=>[c,rs(net(v=>sum(v.items.filter(p=>p.category===c),p=>p.sum))),rs(net(v=>sum(v.items.filter(p=>p.category===c),p=>p.cost*p.count)))]))}
 <h3>Payment totals</h3>{table(['Method','Amount'],paymentMethods.map(m=>[m,rs(net(v=>{
@@ -500,8 +519,8 @@ return <div className="app"><nav><ShoppingBasket color="#c4f479"/>{nav.map(([nam
 {table(['Pending event','Type'],d.queue.map(r=>[r.id,history.find(e=>e.id===r.id)?.type]))}</>}
 {page===12&&table(['Date','Register','Actor','Action','Record','Approval'],[...history].reverse().map(e=>[date(e.time),e.register,e.name,e.type,e.data.invoice||e.data.name||e.id,e.data.approved]))}
 {page===14&&admin&&<Stocktake key={d.countDraft?.id||'new'} {...{d,table,exportCSV,send,busy,notice}}/>}
-{page===13&&<><h3>{d.settings.name}</h3><p>{d.settings.address} · {d.settings.phone}</p><button onClick={()=>show('Settings',d.settings)}>Edit store, receipt & lock screen</button><button onClick={()=>show('Printer')}><Printer/>Printer settings & test print</button>
-<h3>Offline checkout</h3>{desktop?<p>Windows · Local SQLite. Offline invoices sync automatically. Set staff PINs on this PC. Back up the register before changing computers.</p>:<p>Sign in online on a trusted device before your shift. The last successful login unlocks a limited checkout for 12 hours. Reconnect and sign in with the same account to sync. Keep browser data until every pending sale has cleared.</p>}</>}
+{page===13&&<><h3>{d.settings.name}</h3><p>{d.settings.address} · {d.settings.phone}</p><button onClick={()=>show('Settings',d.settings)}>Edit store & receipt</button><button onClick={()=>show('Printer')}><Printer/>Printer settings & test print</button>
+<h3>Offline checkout</h3><InstallApp/>{desktop?<p>Windows · Local SQLite. Offline invoices sync automatically. Set staff PINs on this PC. Back up the register before changing computers.</p>:<p>Sign in online once on a trusted device. The last successful sign-in opens offline checkout. Lock manually when leaving the register. Reconnect and sign in with the same account to sync. Keep browser data until every pending sale has cleared.</p>}</>}
 </div>}</div>
 {printJob&&<div className="print-job"><Receipt {...printJob}/></div>}
 {modal&&!printJob&&<div className="shade"><div className="dialog" role="dialog"><div className="spread"><h2>{label(modal)}</h2><button aria-label="Close" onClick={()=>open(null)}><X/></button></div>
@@ -567,31 +586,17 @@ modal==='Payment'?<>
 <Editor {...{modal,form,change,d,admin,send,busy,notice}}/>}
 </div></div>}</div>}
 function Editor({modal,form,change,d,admin,send,busy,notice}){
-const [preparing,preparePhoto]=state(false)
+
 
 const original=modal==='Refund'&&d.history.find(e=>e.id===form.id); const config={
-Product:'name si category barcode aliases? unit price mrp cost qty min image disabled',Staff:'name pin? active',Settings:'name address phone email? footer? minutes logo background',Purchase:'supplier amount cost paid? reason batch? expiry?',Count:'amount reason',Adjust:'amount reason',Supplier:'name contact? phone? address? email?', 'Customer details':'name phone?',Deposit:'name amount',Withdraw:'name amount',Expense:'name amount','Open shift':'amount','Close shift':'amount',Refund:'reason damaged'+(admin?'':' approval'),Transfer:'target'}
-const labels={si:'Sinhala name',qty:'Opening stock',price:'Selling price',min:'Low stock threshold',mrp:'MRP',minutes:'Auto lock (minutes, 0 = never)',pin:'New 6-digit PIN',approval:'Admin PIN',amount:({Count:'Physical stock',Adjust:'Stock change (+ / −)',Purchase:'Quantity received'})[modal]||'Amount (Rs.)',reason:modal==='Purchase'?'Invoice reference':'Reason'}
-const options={unit:['Each','kg','L'],supplier:d.suppliers?.map(s=>s.name),target:d.staff?.filter(u=>u.active).map(u=>u.id),minutes:[0,1,3,5,10,15]}
+Product:'name si category barcode aliases? unit price mrp cost qty min image disabled',Staff:'name pin? active',Settings:'name address phone email? footer? logo',Purchase:'supplier amount cost paid? reason batch? expiry?',Count:'amount reason',Adjust:'amount reason',Supplier:'name contact? phone? address? email?', 'Customer details':'name phone?',Deposit:'name amount',Withdraw:'name amount',Expense:'name amount','Open shift':'amount','Close shift':'amount',Refund:'reason damaged'+(admin?'':' approval'),Transfer:'target'}
+const labels={si:'Sinhala name',qty:'Opening stock',price:'Selling price',min:'Low stock threshold',mrp:'MRP',pin:'New 6-digit PIN',approval:'Admin PIN',amount:({Count:'Physical stock',Adjust:'Stock change (+ / −)',Purchase:'Quantity received'})[modal]||'Amount (Rs.)',reason:modal==='Purchase'?'Invoice reference':'Reason'}
+const options={unit:['Each','kg','L'],supplier:d.suppliers?.map(s=>s.name),target:d.staff?.filter(u=>u.active).map(u=>u.id)}
 const action=({'Customer details':'customer','Open shift':'open','Close shift':'close'})[modal]||modal.toLowerCase()
-return <form className="editor" onSubmit={e=>{e.preventDefault();if(!preparing)send(action)}}>{['Count','Purchase','Adjust'].includes(modal)&&<b>{form.name} · {form.qty} on hand</b>}
+return <form className="editor" onSubmit={e=>{e.preventDefault();send(action)}}>{['Count','Purchase','Adjust'].includes(modal)&&<b>{form.name} · {form.qty} on hand</b>}
 {original&&<><b>Return quantities · {original.data.invoice}</b>{original.data.items.map(p=><label key={p.id}>{p.name} ({p.unit})<input required type="number" min="0" step={p.unit==='Each'?1:0.001} value={form.counts[p.id]} onChange={e=>change('counts',{...form.counts,[p.id]:+e.target.value})}/></label>)}</>}{config[modal].split(' ').map(k=>{
 const f=k.replace('?',''),numeric='price mrp qty min cost amount paid'.split(' ').includes(f),secret=['pin','approval'].includes(f)
 if(f==='qty'&&form.id||f==='active'&&form.role==='ADMIN')return null
-if(f==='background')return <div className="wall-picker" key={k}>
- <b>Lock screen wallpaper</b>
- <div className="wall-sample"><Wallpaper src={form.background}/></div>
- <input aria-label="Choose lock screen wallpaper" type="file" accept="image/*" disabled={preparing} onChange={async e=>{
-  const file=e.target.files[0]
-  e.target.value=''
-  if(!file)return
-  preparePhoto(true)
-  try{change('background',await fitWallpaper(file))}
-  catch{notice('Could not load photo. Try a JPG or PNG under 20 MB.')}
-  finally{preparePhoto(false)}
- }}/>
- {preparing?'Preparing photo…':form.background?<button type="button" onClick={()=>change('background','')}>Use default wallpaper</button>:null}
- </div>
 return <label key={k}>{labels[f]||f}
-{f==='footer'?<textarea rows={4} value={form[f]??''} onChange={e=>change(f,e.target.value)}/>:options[f]?<select required value={form[f]??''} onChange={e=>change(f,f==='minutes'?+e.target.value:e.target.value)}><option value="">Select {f}</option>{options[f].map(v=><option value={v} key={v}>{f==='target'?d.staff.find(u=>u.id===v).name:v}</option>)}</select>:['image','logo','background'].includes(f)?<input type="file" accept="image/*" onChange={e=>{const file=e.target.files[0];if(!file)return;if(file.size>1500000)return notice('Choose an image under 1.5 MB');const reader=new FileReader();reader.onload=()=>change(f,reader.result);reader.readAsDataURL(file)}}/>:['active','disabled','damaged'].includes(f)?<input type="checkbox" checked={!!form[f]} onChange={e=>change(f,e.target.checked)}/>:<input required={!k.endsWith('?')} type={numeric?'number':f==='expiry'?'date':secret?'password':'text'} step="any" autoComplete="off" value={form[f]??''} onChange={e=>change(f,numeric&&e.target.value!==''?Number(e.target.value):e.target.value)}/>}</label>})}<button disabled={busy||preparing} className="primary">Save</button></form>}
+{f==='footer'?<textarea rows={4} value={form[f]??''} onChange={e=>change(f,e.target.value)}/>:options[f]?<select required value={form[f]??''} onChange={e=>change(f,e.target.value)}><option value="">Select {f}</option>{options[f].map(v=><option value={v} key={v}>{f==='target'?d.staff.find(u=>u.id===v).name:v}</option>)}</select>:['image','logo'].includes(f)?<input type="file" accept="image/*" onChange={e=>{const file=e.target.files[0];if(!file)return;if(file.size>1500000)return notice('Choose an image under 1.5 MB');const reader=new FileReader();reader.onload=()=>change(f,reader.result);reader.readAsDataURL(file)}}/>:['active','disabled','damaged'].includes(f)?<input type="checkbox" checked={!!form[f]} onChange={e=>change(f,e.target.checked)}/>:<input required={!k.endsWith('?')} type={numeric?'number':f==='expiry'?'date':secret?'password':'text'} step="any" autoComplete="off" value={form[f]??''} onChange={e=>change(f,numeric&&e.target.value!==''?Number(e.target.value):e.target.value)}/>}</label>})}<button disabled={busy} className="primary">Save</button></form>}
 createRoot(document.getElementById('root')).render(<App/>)
