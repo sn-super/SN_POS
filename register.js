@@ -406,6 +406,7 @@ if(a==='supplier')return write(a,{name:valid(b.name),phone:b.phone,email:b.email
 if(a==='expense')return write(a,{name:valid(b.name),amount:number(b.amount,0.01)})
 const p=catalog.get(b.id)
 if(a==='product'){
+if(b.id)check(p&&(!b.updated||p.updated===b.updated),'This product changed. Reopen it before saving.')
 const {name,si,category,barcode,unit,aliases,image,disabled}=b
 valid(barcode);check(!list.some(v=>v.id!==b.id&&v.barcode===barcode.trim()),'Barcode already used')
 check(['Each','kg','L'].includes(unit)&&number(b.mrp)>=number(b.price,.01),'Check MRP and unit')
@@ -429,3 +430,4 @@ res.json(result)
 }catch(e){if(e.code?.startsWith('SQLITE'))replay();res.status(400).json({error:e.message})}
 }
 }
+
