@@ -96,6 +96,17 @@ assert.equal((await call('replace-catalog',change)).count,2)
 handle=createRegister(config)
 assert.deepEqual((await call('state')).products.map(p=>p.barcode),['007','008'])
 assert.ok((await call('replace-catalog',change)).error)
+{
+ const p=(await call('state')).products[0]
+ const photo={...p,image:'https://cargillsonline.com/VendorItems/MenuItems/example.jpg'}
+ const add=row=>call('product-photos',{photos:[row]})
+ assert.equal((await add({...photo,updated:0})).added,0)
+ assert.ok((await add({...photo,image:'https://example.org/test'})).error)
+ assert.equal((await add({...photo,price:99999})).added,1)
+ const saved=(await call('state')).products[0]
+ assert.deepEqual(saved,{...photo,updated:saved.updated})
+ assert.equal((await add({...saved,image:photo.image+'2'})).added,0)
+}
 console.log('Verified catalog rollback, replacement, replay and one-time limit')
 {
  const base=(await call('state')).products[0]

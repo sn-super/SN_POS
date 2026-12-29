@@ -23,7 +23,7 @@ self.addEventListener('message',event=>{
 self.addEventListener('fetch',event=>{
  const req=event.request,url=new URL(req.url)
  if(req.method!=='GET')return
- if(url.origin==='https://cargillsonline.com'&&req.destination==='image'){
+ if(url.protocol==='https:'&&['159.bpos.cloud','i0.wp.com','cdn.lakpura.com','cargillsonline.com','www.themealdb.com','onlinekade.lk','kithsaa.lk','images.openfoodfacts.org','upload.wikimedia.org'].includes(url.hostname)&&req.destination==='image'){
   event.respondWith((async()=>{
    const cache=await caches.open('sn-photos')
    const saved=await cache.match(req)

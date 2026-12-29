@@ -392,6 +392,22 @@ const offlineRef=b.offlineTime?'OFF-'+b.request.replaceAll('-','').slice(0,12).t
 return event(write(a,{offlineRef,offlineTime:b.offlineTime,shiftId:shift.id,items,customer,customerId,credit,discount,approved,subtotal,total,savings,method,cash,received,change:money(received-cash),invoice:reg.replaceAll('-','')+'-'+String(seq).padStart(6,'0'),store:{name,address,phone,footer,email,logo}},b.request))
 }
 check(admin)
+if(a==='product-photos'){
+ check(hosted&&s.online&&Date.now()-s.online<300000,'Fresh administrator login required')
+ check(Array.isArray(b.photos)&&b.photos.length>0&&b.photos.length<=50,'Send 1–50 photos')
+ let added=0
+ for(const row of b.photos){
+  const p=catalog.get(row.id)
+  if(!p||p.image||p.updated!==row.updated||p.barcode!==row.barcode)continue
+  check(typeof row.image==='string'&&row.image.length<=1024)
+  const url=new URL(row.image)
+  check(url.protocol==='https:'&&!url.username&&!url.password&&!url.port&&['159.bpos.cloud','i0.wp.com','cdn.lakpura.com','cargillsonline.com','www.themealdb.com','onlinekade.lk','kithsaa.lk','images.openfoodfacts.org','upload.wikimedia.org'].includes(url.hostname),'Invalid photo source')
+  const {updated,...product}=p
+  write('product',{...product,image:row.image})
+  added++
+ }
+ return {added}
+}
 if(a==='replace-catalog'){
  check(hosted&&s.online&&Date.now()-s.online<300000&&!get('catalogMigrated'),'Requires fresh administrator sign-in and unused migration')
  check(!get('countDraft')||get('countDraft')==='null','Finish inventory count first')
