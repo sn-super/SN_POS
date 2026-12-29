@@ -16,6 +16,7 @@ import './style.css'
 import './workspace.css'
 import './settings.css'
 import './theme.css'
+import {Alpine} from './Alpine'
 const desktop=(window as any).snDesktop
 try{localStorage.removeItem('sn.publicWallpaper')}catch{}
 let promptInstall:any=null
@@ -60,7 +61,7 @@ function InstallApp(){
  return <div className="install-pos">
   {!installed&&<button type="button" onClick={install}>Install POS</button>}
   <span role="status">{shell}{catalog?' · '+catalog:''}</span>
-  {help&&<small>In Android Chrome, tap ⋮ → Add to Home screen → Install. Open the app and sign in online once.</small>}
+  {help&&<small>{/Android/i.test(navigator.userAgent)?'In Chrome, tap ⋮ → Add to Home screen → Install.':'Use the install icon in the Chrome or Edge address bar when available.'}</small>}
  </div>
 }
 
@@ -187,16 +188,18 @@ const round=n=>Math.round((n+Number.EPSILON)*100)/100,fmt=n=>Number(n).toLocaleS
 const tz='Asia/Colombo',date=n=>new Date(n).toLocaleString('en-GB',{timeZone:tz,dateStyle:'medium',timeStyle:'short'}),day=n=>new Date(n).toLocaleDateString('sv-SE',{timeZone:tz})
 const save=(blob,name)=>{const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
 const sum=(arr,f)=>round(arr.reduce((n,p)=>n+f(p),0))
-function Pad({press,pin=false}){return <div className="pad">{[...'123456789',pin?'C':'.','0','←'].map(k=><button type="button" key={k} onClick={()=>press(k)}>{k==='←'?<Delete/>:k}</button>)}</div>}
+function Pad({press,pin=false}){return <div className="pad">{[...'123456789',pin?'C':'.','0','←'].map(k=><button type="button" key={k} aria-label={pin&&k==='←'?'Backspace':pin&&k==='C'?'Clear PIN':undefined} onClick={()=>press(k)}>{k==='←'?<Delete/>:k}</button>)}</div>}
 function Status({info}){const [online,set]=state(navigator.onLine);effect(()=>{const t=setInterval(()=>set(navigator.onLine),1500);return()=>clearInterval(t)},[])
-const label=desktop&&!online?'Local SQLite':info.sync||'Online'
+const label=!online?(desktop?'Local SQLite':'Offline'):info.sync||'Online'
 return <div className="status"><i style={{background:({'Offline':'orange','Syncing':'dodgerblue','Sync error':'tomato'})[label]}}/>{label}{!info.dev&&info.pendingSales>0?' · '+info.pendingSales+' pending':''}<em/><Monitor size={17}/>{info.reg||'REG-01'}</div>}
 function Login({info,start,si}){
 const [direct,chooseOffline]=state(false)
-const [now,time]=state(new Date()),[pin,tab]=state(!!info.enrolled&&recovery.type!=='recovery'),[digits,set]=state(''),[show,toggle]=state(false),[busy,wait]=state(false),[msg,message]=state(''),[reset,mode]=state(recovery.type==='recovery'?'recover':'')
-effect(()=>{const t=setInterval(()=>time(new Date()),1000);return()=>clearInterval(t)},[])
+const [pin,tab]=state(!!info.enrolled&&recovery.type!=='recovery'),[digits,set]=state(''),[show,toggle]=state(false),[busy,wait]=state(false),[msg,message]=state(''),[reset,mode]=state(recovery.type==='recovery'?'recover':'')
+const submitting=useRef(false),entry=useRef<HTMLInputElement>(null)
+effect(()=>{if(pin&&!busy)entry.current?.focus({preventScroll:true})},[pin,busy,direct])
 async function login(b){
-if(busy)return
+if(submitting.current)return
+submitting.current=true
 wait(true);message('')
 try{
 
@@ -211,26 +214,51 @@ try{await start(u,b)}catch(e){
  current=await unlock(b);localLogin=true;token='offline'
  await start({name:current.me.name},b)
 }
-}catch(e){message(e.message);set('')}finally{wait(false)}
+}catch(e){message(e.message);set('')}finally{submitting.current=false;wait(false)}
 }
-function key(k){if(busy)return
-const v=k==='C'?'':k==='←'?digits.slice(0,-1):digits+k
-set(v);message('');if(v.length===6)login({pin:v})}
-effect(()=>{if(!pin)return
-function handle(e){if(/^\d$/.test(e.key))key(e.key);if(e.key==='Backspace')key('←');if(e.key==='Escape')key('C');if(e.key==='Enter'){e.preventDefault();if(digits.length===6)login({pin:digits})}}
-window.addEventListener('keydown',handle);return()=>window.removeEventListener('keydown',handle)})
-const [clock,ampm]=now.toLocaleTimeString('en-US',{timeZone:tz,hour:'numeric',minute:'2-digit'}).split(' ')
-return <main className="login"><section className="photo"><div className="brand"><ShoppingBasket/>SN SUPER MART<sup>SL</sup></div><div className="clock">{clock}<small>{ampm}</small><strong>{now.toLocaleDateString(si?'si-LK':'en-GB',{timeZone:tz,weekday:'long',day:'numeric',month:'long'}).replace(',','')}</strong></div></section>
-<section className="auth"><Status info={info}/><form onSubmit={e=>{e.preventDefault();if(!pin)login(Object.fromEntries(new FormData(e.currentTarget)))}}>
-<div className="eyebrow">{info.sync==='Offline'?'OFFLINE CHECKOUT':'STAFF TERMINAL'}</div><h1>{reset?'Reset password':'Welcome back'}</h1><p>{info.sync==='Offline'?'Use your last online sign-in on this device.':pin?'Enter your staff PIN':'Sign in to SN Super Mart POS'}</p>
-{!desktop&&!reset&&localStorage.offlineLogin&&<label className="offline-toggle"><input type="checkbox" checked={direct} disabled={busy} onChange={e=>{chooseOffline(e.target.checked);tab(e.target.checked?localStorage.offlineLogin==='pin':!!info.enrolled);set('');message('')}}/> Work offline</label>}
-<div className="tabs">{['Email','Staff PIN'].map((t,i)=><button key={t} type="button" className={pin===!!i&&!reset?'chosen':''} onClick={()=>{tab(!!i);set('');mode('');message('')}}>{i?<Grip/>:<Mail/>}{t}</button>)}</div>
-{pin?<><div className="dots">{Array.from({length:6},(_,i)=><i key={i} className={digits.length>i?'filled':''}/>)}</div><Pad press={key} pin/></>:<>
+function changePin(value:string){
+ if(submitting.current||!/^\d{0,6}$/.test(value))return
+ set(value);message('')
+ if(value.length===6)void login({pin:value})
+}
+function key(k){
+ changePin(k==='C'?'':k==='←'?digits.slice(0,-1):digits+k)
+ entry.current?.focus({preventScroll:true})
+}
+effect(()=>{
+ if(!pin)return
+ function handle(e:KeyboardEvent){
+  if(e.altKey||e.ctrlKey||e.metaKey||e.isComposing)return
+  if(e.key==='Escape'||e.key==='Backspace'||/^\d$/.test(e.key)){
+   e.preventDefault()
+   if(!e.repeat)key(e.key==='Escape'?'C':e.key==='Backspace'?'←':e.key)
+  }
+ }
+ window.addEventListener('keydown',handle)
+ return()=>window.removeEventListener('keydown',handle)
+})
+return <main className="login summit">
+<Alpine si={si}/>
+<div className="lock-top">
+ <div className="shop-logo"><ShoppingBasket aria-hidden="true"/>SN SUPER MART <sup>SL</sup></div>
+ <Status info={info}/>
+</div>
+<section className="auth"><form aria-busy={busy} onSubmit={e=>{
+ e.preventDefault()
+ if(!pin)void login(Object.fromEntries(new FormData(e.currentTarget)))
+ else if(digits.length===6)void login({pin:digits})
+ else message('Enter all six digits.')
+}}>
+<h1>{reset?'Reset password':'Welcome back'}</h1>
+<p>{info.sync==='Offline'?'Use your last online sign-in on this device.':reset?'SN Super Mart POS':pin?'Enter your 6-digit staff PIN to sign in.':'Sign in to your staff account.'}</p>
+<div className="tabs" role="group" aria-label="Sign-in method">{['Email','Staff PIN'].map((t,i)=><button key={t} type="button" disabled={busy} aria-pressed={pin===!!i&&!reset} className={pin===!!i&&!reset?'chosen':''} onClick={()=>{tab(!!i);set('');mode('');message('')}}>{i?<Grip/>:<Mail/>}{t}</button>)}</div>
+{pin?<><div className="dots"><input ref={entry} aria-label="Six-digit staff PIN" type="password" autoComplete="off" inputMode="numeric" maxLength={6} value={digits} disabled={busy} onChange={e=>changePin(e.target.value)}/>{Array.from({length:6},(_,i)=><i key={i} className={digits.length>i?'filled':''}/>)}</div><Pad press={key} pin/></>:<>
 {reset!=='recover'&&<label>Email address<div><input type="email" required name="email" autoComplete="username" placeholder="Enter email address"/></div></label>}
 {reset!=='reset'&&<label>{!desktop&&!info.hosted&&!reset&&<button type="button" className="forgot" onClick={()=>{mode('reset');message('')}}>Forgot password?</button>}{reset?'New password':'Password'}<div><input required autoComplete={reset?'new-password':'current-password'} name="password" placeholder="Enter password" type={show?'text':'password'}/><button type="button" aria-label="Show or hide password" onClick={()=>toggle(!show)}>{show?<EyeOff/>:<Eye/>}</button></div></label>}
 {!info.hosted&&info.enrolled===false&&!reset&&<label><input required type="checkbox" name="authorize"/> {desktop?'Pair this PC with SN POS and enable offline login':('Authorize '+info.reg+' for offline use')}</label>}</>}
-{msg&&<aside role="alert">{msg}</aside>}<button className="primary" disabled={busy} onClick={()=>{if(pin&&digits.length<6)message('Enter all six digits.')}}>{busy?'Please wait…':reset==='reset'?'Send reset link':reset?'Save password':'Sign in'}<ArrowRight/></button>
-</form><footer><InstallApp/></footer></section></main>}
+{!desktop&&!reset&&localStorage.offlineLogin&&<label className="offline-toggle"><input type="checkbox" checked={direct} disabled={busy} onChange={e=>{chooseOffline(e.target.checked);tab(e.target.checked?localStorage.offlineLogin==='pin':!!info.enrolled);set('');message('')}}/> Work offline</label>}
+{msg&&<aside role="alert">{msg}</aside>}<button className="primary" disabled={busy}>{busy?'Please wait…':reset==='reset'?'Send reset link':reset?'Save password':'Sign in'}<ArrowRight/></button>
+</form></section><footer className="lock-footer"><InstallApp/></footer></main>}
 const thanks='අප සමඟ ගනුදෙනු කළාට ස්තුතියි!'
 function receiptFooter(footer=''){
  const tail=footer.replace(/^(?:Thanks for shopping with us!|අප සමඟ ගනුදෙනු කළාට ස්තුතියි!)/i,'').trim()

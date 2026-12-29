@@ -1,0 +1,114 @@
+@font-face{font-family:'Plus Jakarta Sans';font-weight:200 800;font-display:swap;src:url('./jakarta.woff2') format('woff2')}
+/* Overlapping contours removed from the five outlined ExtraBold glyphs. */
+@font-face{font-family:'Jakarta Outline';font-weight:800;font-display:swap;src:url('./wordmark.woff2') format('woff2')}
+.login.summit{
+ --ink:#141818;--sub:#64706b;--pine:#183d2b;--edge:#e5e9e6;--soft:#f5f7f5;
+ --gutter:clamp(40px,5.2vw,110px);--panel:clamp(394px,31.5vw,484px);
+ --space:clamp(15px,2.25vh,26px);
+ font:400 15px/1.45 'Plus Jakarta Sans','Noto Sans Sinhala',sans-serif;color:white;
+ display:grid;position:relative;isolation:isolate;background:#173541;
+ grid-template-columns:1fr var(--panel);grid-template-rows:auto 1fr auto;
+ grid-template-areas:'top top' 'land form' 'land foot';
+ padding:clamp(20px,3.3vh,44px) var(--gutter);gap:clamp(12px,2vh,28px) 24px;
+ min-height:100vh;min-height:100dvh
+}
+.alpine,.alpine>* ,.alpine:after{position:absolute;inset:0;pointer-events:none}
+.alpine{z-index:-1;overflow:hidden;isolation:isolate;background:#112842}
+.alpine>*{transition:opacity 62s linear}
+.alpine .ridge{background:center center/cover url('./ridge.webp');opacity:var(--light)}
+.alpine .shade-blue{background:linear-gradient(#001132,#123463 45%,#031126);opacity:var(--cool);mix-blend-mode:multiply}
+.alpine svg{width:100%;height:19%;opacity:var(--stars);mask-image:linear-gradient(black 60%,transparent)}
+.alpine .amber{
+ background:linear-gradient(#d37856 0%,#ffb263 30%,#ffd681 50%,#f7a35644 78%,transparent);
+ mix-blend-mode:hard-light;opacity:var(--warm)
+}
+.alpine .sunlight{
+ background:radial-gradient(ellipse 55% 48% at 50% 50%,#ffedaf 0%,#ff985a88 48%,transparent 94%);
+ width:150%;height:95%;top:-14%;left:calc(var(--sun-x) - 75%);opacity:var(--warm);
+ mix-blend-mode:screen;transition:opacity 62s linear,left 62s linear;animation:glow 80s ease-in-out infinite alternate
+}
+.alpine .cirrus,.alpine .valley-fog{background:center/100% 100% no-repeat url('./mist.webp');mix-blend-mode:screen}
+.alpine .cirrus{inset:-17% -15% auto;height:54%;opacity:var(--cloud);animation:drift 160s ease-in-out infinite alternate}
+.alpine .valley-fog{inset:22% -18% auto;height:47%;opacity:var(--fog);animation:drift 95s ease-in-out infinite alternate-reverse}
+.alpine:after{content:'';background:linear-gradient(180deg,#04152050,transparent 19%,transparent 39%,#03151395),linear-gradient(65deg,#02130ee3,transparent 53%)}
+@keyframes drift{from{transform:translate3d(-10%,0,0)}to{transform:translate3d(10%,2%,0)}}
+@keyframes glow{to{transform:translate3d(-4%,4%,0)}}
+.alpine.still>*{animation-play-state:paused}
+.summit .lock-top{grid-area:top;display:flex;justify-content:space-between;align-items:center}
+.summit .shop-logo{display:flex;align-items:center;font-size:clamp(15px,1.22vw,23px);letter-spacing:.105em;font-weight:800;text-shadow:0 1px 10px #00182b54}
+.shop-logo svg{margin-right:12px;width:1.85em;height:1.85em;stroke-width:2.2}
+.shop-logo sup{font-size:.53em;margin:.35em 0 0 .35em;letter-spacing:.04em}
+.summit .status,.lock-footer button{background:#071e26a6;border:1px solid #ffffff47;border-radius:40px;min-height:39px;padding:0 17px;font-size:13px;font-weight:500}
+.summit .status i{background:#76b85a;box-shadow:0 0 0 4px #ffffff14;width:8px;height:8px}
+.summit .status em{background:#ffffff55;height:14px;margin:0 6px}
+.vista{grid-area:land;display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-start;padding-bottom:3vh;gap:clamp(46px,10vh,140px);text-shadow:0 3px 24px #071a1a47}
+.wordmark{font-size:min(10.15vw,15vh);font-weight:800;line-height:.97;letter-spacing:-.063em;word-spacing:.035em;margin-left:-.045em}
+.wordmark span{font-family:'Jakarta Outline','Plus Jakarta Sans',sans-serif;color:transparent;-webkit-text-stroke:.017em white;text-shadow:none;filter:drop-shadow(0 2px 8px #0c261b57)}
+.vista time{font-size:clamp(56px,5.25vw,102px);letter-spacing:-.065em;line-height:1.12;font-weight:500}
+.vista time small{font-size:.35em;letter-spacing:-.02em;margin-left:.38em}
+.vista time span{display:block;font-size:clamp(17px,1.38vw,26px);font-weight:500;letter-spacing:-.02em;margin-top:9px;line-height:1.45}
+.summit.login .auth{
+ grid-area:form;align-self:center;display:block;padding:clamp(26px,3.7vh,46px) clamp(30px,2.7vw,46px);
+ background:white;color:var(--ink);border-radius:28px;box-shadow:0 14px 55px #02161230
+}
+.summit .auth h1{font-size:clamp(32px,2.5vw,40px);letter-spacing:-.052em;margin:0 0 7px;font-weight:700}
+.summit .auth p{font-size:15px;font-weight:400;color:var(--sub);letter-spacing:-.01em}
+.summit .auth .tabs{margin:var(--space) 0 0;padding:4px;border:none;border-radius:14px;background:#eff2ef}
+.summit .tabs button{background:transparent;color:var(--sub);font-size:14px;border-radius:11px;min-height:38px;height:clamp(38px,4.6vh,46px);font-weight:500}
+.summit .auth .tabs .chosen{color:var(--pine);background:white;box-shadow:0 1px 5px #0c29161c;font-weight:700}
+.summit .auth label{margin-top:var(--space);font-size:14px;font-weight:500}
+.summit .auth label div{height:50px;border:1px solid #d7ded9;margin-top:8px;padding:0 14px}
+.summit .auth label div:focus-within{border-color:var(--pine);box-shadow:0 0 0 3px #183d2b14}
+.summit .auth input::placeholder{font-size:14px;color:#78827e}
+.summit .auth button:not(.primary,.chosen){color:var(--sub)}
+.summit .auth .dots{height:34px;position:relative;margin:clamp(10px,1.9vh,23px) auto;gap:clamp(18px,1.8vw,30px);width:max-content;padding:0 12px;border-radius:20px}
+.summit .auth .dots input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:text}
+.summit .dots i{border:1.6px solid #9ca9a2;width:14px;height:14px}
+.summit .dots .filled{background:var(--pine);border-color:var(--pine)}
+.summit .auth .pad{gap:9px}
+.summit .auth .pad button{background:var(--soft);border:1px solid var(--edge);color:var(--ink);font-size:21px;font-weight:500;min-height:clamp(45px,6.2vh,64px);border-radius:13px}
+.summit .auth .pad button:nth-child(10),.summit .auth .pad button:last-child{color:var(--pine);font-size:17px;font-weight:700}
+.summit .auth .pad button:hover,.summit .auth .tabs button:not(.chosen):hover{background:#e6ede7}
+.summit .auth .pad button:active{background:#c7ddcd}
+.summit .auth label.offline-toggle{display:flex;gap:9px;font-size:14px}
+.summit input[type=checkbox]{margin:0;accent-color:var(--pine);width:17px;height:17px;vertical-align:middle}
+.summit .auth .primary{background:var(--pine);color:white;border-radius:14px;font-size:16px;font-weight:700;margin-top:var(--space);min-height:clamp(48px,6vh,58px)}
+.summit .primary:hover{background:#245539}
+.summit .auth aside{animation:none;color:#983810;font-size:14px}
+.summit button:focus-visible,.summit input[type=checkbox]:focus-visible{outline:2px solid #37775b;outline-offset:2px}
+.summit .dots:has(input:focus-visible){outline:1px solid #64937c7a;outline-offset:1px}
+.lock-footer{grid-area:foot;justify-content:center;min-height:39px}
+.lock-footer .install-pos{justify-content:center;line-height:1.5;font-weight:500;text-shadow:0 1px 5px #000}
+.lock-footer button{color:white;min-height:34px;padding:0 14px}
+.lock-footer button:hover{background:#183d2b}
+.lock-footer button:focus-visible{outline-color:white}
+.lock-footer small{font-size:12px;text-align:center}
+@media(max-height:800px){
+ .login.summit{padding-block:17px;row-gap:12px;--space:15px}
+ .summit.login .auth{padding-block:25px}
+ .summit .auth .dots{margin-block:10px}
+ .summit .auth .pad button{min-height:45px}
+}
+@media(max-width:850px){
+ .login.summit{--gutter:24px;--panel:360px;column-gap:12px}
+ .summit.login .auth{padding-inline:24px}
+ .wordmark{font-size:9.2vw}
+}
+@media(max-width:700px){
+ .login.summit{padding:18px 16px;grid-template-columns:100%;grid-template-rows:auto auto 1fr auto;grid-template-areas:'top' 'land' 'form' 'foot';gap:16px}
+ .summit .status{font-size:11px;gap:6px;padding:0 9px;min-height:33px}
+ .summit .status em{margin:0 2px}
+ .summit .shop-logo{font-size:12px;letter-spacing:.055em}
+ .shop-logo svg{margin-right:5px}
+ .vista{flex-direction:row;justify-content:space-between;align-items:end;padding:0;gap:8px;min-height:12vh}
+ .wordmark{font-size:10vw}
+ .vista time{font-size:8vw;text-align:right}
+ .vista time span{font-size:12px}
+ .summit.login .auth{width:min(100%,416px);justify-self:center;padding:24px}
+ .summit .auth h1{font-size:30px}
+ .alpine .ridge{background-position:26% center}
+}
+@media(prefers-reduced-motion:reduce){
+ .summit *{animation:none!important;transition:none!important}
+ .summit button:active{transform:none}
+}

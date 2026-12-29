@@ -24,37 +24,8 @@
 }
 
 
-.login .photo{
- background:#155879 url('./sunrise.svg') center / cover no-repeat;
-}
-.login .photo:after{
- background:linear-gradient(180deg,#090e324f,transparent 33%,transparent 56%,#07122991);
-}
-.login .brand,.login .clock{text-shadow:0 2px 16px #06122e88}
-@media screen and (orientation:portrait) and (max-width:1100px){
- .login{display:flex;flex-direction:column;min-height:100vh;min-height:100dvh}
- .login .photo{padding:5%;min-height:clamp(180px,32svh,480px);gap:20px}
-
- .login .clock{font-size:clamp(38px,7vw,76px)}
- .login .auth{flex:1;padding:54px 6% 60px}
- .login .auth .status{top:18px;right:6%;font-size:13px}
- .login .auth footer{bottom:18px}
-}
-@media screen and (orientation:landscape) and (max-height:720px){
- .login .auth{padding-block:44px}
- .login .auth h1{font-size:32px;margin:6px 0}
- .login .auth .tabs,.login .auth label{margin-top:14px}
- .login .auth .dots{margin:12px 0}
- .login .auth .pad button{min-height:44px}
- .login .auth footer{bottom:10px}
-}
-
 .install-pos{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;font-size:13px}
 .install-pos small{flex-basis:100%;font-size:13px}
-.login .auth footer{position:static;width:100%;max-width:472px;margin-top:14px;align-self:start}
-.login .auth{grid-template-rows:1fr auto;padding-bottom:22px}
-.login .auth footer .install-pos button{border:1px solid #78a943;color:var(--lime);padding:7px 16px}
-.login .auth .install-pos{justify-content:center;text-align:center;width:100%}
 
 .auth .offline-toggle{display:flex;align-items:center;gap:8px;margin-top:12px;cursor:pointer}
 .auth .offline-toggle input{width:20px;height:20px;accent-color:var(--lime)}
