@@ -258,7 +258,7 @@ function Receipt({sale,copy=false}){
    const gross=p.unitDiscount>0?round(ourPrice*p.count):p.sum
    const special=round(gross-p.sum)
    return <section key={p.id}>
-    <b lang="si">{billName(p.name||p.si||"",p.si&&p.si!==p.name?p.si:"")} · {p.unit==='Each'?p.count:p.count.toFixed(3)+' '+p.unit}</b>
+    <b lang="si">{p.manual?p.si:billName(p.name||p.si||"",p.si&&p.si!==p.name?p.si:"")} · {p.unit==='Each'?p.count:p.count.toFixed(3)+' '+p.unit}</b>
     <div className="prices"><span>{p.mrp>ourPrice?fmt(p.mrp):'—'}</span><span>{fmt(ourPrice)}</span><span>{fmt(gross)}</span></div>
     {special>0&&<div className="bill-row">විශේෂ මිල අඩු කිරීම<span>−{fmt(special)}</span></div>}
    </section>
@@ -395,7 +395,7 @@ const label=v=>si&&words[v]||v;const [page,go]=state(admin?5:0),[draft,setDraft]
 const input=useRef<HTMLInputElement>(null),scan=useRef<HTMLInputElement>(null),buffer=useRef(''),clock=useRef(0),saving=useRef(false)
 const billList=useRef<HTMLDivElement>(null),scrollTarget=useRef('')
 const lineTotal=p=>round(round(p.price-(p.unitDiscount||0))*p.count)
-const {products,history,me}=d,lines=(draft.lines||[]).filter(l=>products.some(p=>p.id===l.id)),cart=lines.map(l=>({...products.find(p=>p.id===l.id),...l})),item=cart[selected],subtotal=sum(cart,lineTotal),total=round(subtotal-(draft.discount||0))
+const {products,history,me}=d,lines=(draft.lines||[]).filter(l=>l.manual||products.some(p=>p.id===l.id)),cart=lines.map(l=>({...products.find(p=>p.id===l.id),...l})),item=cart[selected],subtotal=sum(cart,lineTotal),total=round(subtotal-(draft.discount||0))
 React.useLayoutEffect(()=>{
  const list=billList.current
  if(!list||!scrollTarget.current)return
@@ -421,7 +421,7 @@ const active=products.filter(p=>!p.disabled),visible=active.filter(p=>(!cat||p.c
 function put(p,n,replace=false){
 const idx=lines.findIndex(l=>l.id===p.id),count=Math.round((n+(!replace&&idx>=0?lines[idx].count:0))*1000)/1000
 if(!Number.isFinite(count)||count<0||count>=1e8||p.unit==='Each'&&!Number.isInteger(count))return notice('Check quantity')
-const next=lines.slice();if(idx<0)next.push({id:p.id,count});else if(!count)next.splice(idx,1);else next[idx]={...lines[idx],count}
+const next=lines.slice();if(idx<0)next.push(p.manual?{...p,count}:{id:p.id,count});else if(!count)next.splice(idx,1);else next[idx]={...lines[idx],count}
 if(count)scrollTarget.current=p.id
 saveDraft({lines:next,discount:0});select(Math.max(0,idx<0?next.length-1:Math.min(next.length-1,idx)));open(null)
 }
@@ -430,8 +430,17 @@ function add(p){if(!p)return;search('');highlight(0);input.current?.blur();if(p.
 function matchesInvoice(e,v){
  return e.data.invoice===v||e.data.offlineRef===v||'OFF-'+e.id.replaceAll('-','').slice(0,12).toUpperCase()===v
 }
+function manualSubmit(e){
+ e.preventDefault()
+ const price=Number(form.price),name=form.name.trim()
+ if(!Number.isFinite(price)||price<=0||price>=1e8||round(price)!==price)return notice('Enter a positive price with up to two decimals.')
+ put({id:'manual:'+crypto.randomUUID(),manual:true,name:name||'Manual item',si:name||'වෙනත් භාණ්ඩ',price,mrp:price,unit:'Each',category:'Manual items',cost:0},1)
+}
 function code(v){
 buffer.current='';if(scan.current)scan.current.value=''
+if(v.trim()==='0'){
+ search('');highlight(0);return show('Manual item',{price:'',name:''})
+}
 const options=active.filter(p=>p.barcode===v.trim())
 if(options.length>1){input.current?.blur();scan.current?.blur();return show('Choose variation',{barcode:v.trim()})}
 const p=options[0]||active.find(p=>p.id===v),e=history.find(e=>e.type==='sale'&&matchesInvoice(e,v))
@@ -571,11 +580,11 @@ if(page!==0)return
 const actions={F4:()=>edit(item),F5:()=>edit(item),F7:hold,F9:pay,F11:()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()}
 if(actions[k]){prevent();actions[k]();return}
 if(focus===input.current||focus===scan.current){
-if(k==='Enter'){prevent();if(focus===scan.current||active.some(p=>p.barcode===focus.value))code(focus.value);else add(visible[index])}
+if(k==='Enter'){prevent();if(focus===scan.current||focus.value.trim()==='0'||active.some(p=>p.barcode===focus.value))code(focus.value);else add(visible[index])}
 if(k==='ArrowDown'||k==='ArrowUp'){prevent();highlight(Math.max(0,Math.min(visible.length-1,index+(k==='ArrowDown'?1:-1))))}
 return}
 if(e.ctrlKey||e.metaKey||e.altKey)return
-if(Date.now()-clock.current>250)buffer.current=''
+if(Date.now()-clock.current>250&&!(buffer.current==='0'&&k==='Enter'))buffer.current=''
 clock.current=Date.now()
 if(k==='Enter'&&buffer.current){prevent();code(buffer.current);return}
 if(k.length===1&&k!==' '&&(!['+','-'].includes(k)||buffer.current)){buffer.current+=k;return}
@@ -609,7 +618,7 @@ return <div className="app"><nav><ShoppingBasket color="#c4f479"/>{nav.map(([nam
 </div>}
 {(d.offline||d.localCount>0)&&<div className="offline-note"><Cloud/>{d.localCount||0} sales on this device · {d.localError||(localLogin?'Sign in online with the same account to sync':d.offline?'Offline · sales saved here until reconnection':'Waiting to sync')}
 {localLogin?<button onClick={lock}>Sign in</button>:<button onClick={()=>networkMode(false)}>{paused?'Go online':'Retry sync'}</button>}</div>}
-{page===0?<div className="sale"><section className="catalog"><div className="row"><label className="search"><Search/><input inputMode="none" ref={input} value={q} placeholder={t('Search products… (F2)','භාණ්ඩ සොයන්න')} onChange={e=>{search(e.target.value);highlight(0);category('')}}/></label><label className="search"><ScanLine/><input inputMode="none" placeholder="Barcode or SKU" ref={scan}/></label><button className="green" onClick={()=>code(scan.current.value)}>Add</button><button onClick={()=>path(1)}><PauseCircle/>{navName(1)}</button></div>
+{page===0?<div className="sale"><section className="catalog"><div className="row"><label className="search"><Search/><input inputMode="none" ref={input} value={q} placeholder={t('Search products… (F2)','භාණ්ඩ සොයන්න')} onChange={e=>{search(e.target.value);highlight(0);category('')}}/></label><label className="search"><ScanLine/><input inputMode="numeric" placeholder="Barcode or SKU" title="Enter 0 for a manual item" ref={scan}/></label><button className="green" onClick={()=>code(scan.current.value)}>Add</button><button onClick={()=>path(1)}><PauseCircle/>{navName(1)}</button></div>
 <div className="row scroll">{['',...new Set<string>(active.map(p=>p.category))].map(c=><button className={c===cat?'chosen':''} key={c} onClick={()=>{category(c);search('');highlight(0)}}>{label(c)||t('All products','සියලු භාණ්ඩ')}{c===cat&&<b>{visible.length}</b>}</button>)}</div>
 <div className="cards">{visible.map((p,i)=><button key={p.id} title={[p.name,p.si,rs(p.price)+' / '+p.unit,p.qty+' '+t('in stock','තොගයේ')].join(' · ')} className={'product '+(q&&i===index?'chosen':'')} onClick={()=>add(p)}><div className="image">{p.image?<img src={p.image} onError={e=>{if(!e.currentTarget.src.endsWith('/icon.svg'))e.currentTarget.src='/icon.svg'}}/>:<ShoppingBasket size={52}/>}<small className={p.qty<=p.min?'low':''}>{p.qty}</small></div><strong>{si?p.si:p.name}</strong><span>{si?p.name:p.si}</span><b>{rs(p.price)}{p.unit!=='Each'&&' / '+p.unit}</b><div><Plus/>{t('Add to cart','එකතු කරන්න')}</div></button>)}</div>{!visible.length&&<p>{products.length?'No matching products':'Add products in Products to start selling.'}</p>}</section>
 <section className="cart"><div className="row"><h3>{t('Transaction details','බිල්පත')}</h3><b>{cart.length}</b><button disabled={!cart.length} onClick={hold}><PauseCircle/>{t('Hold','රඳවන්න')}</button></div><button onClick={()=>show('Customer')}><UserPlus/>{draft.customer||t('Add customer','පාරිභෝගිකයා')}<ChevronRight/></button>
@@ -690,7 +699,12 @@ return <div className="app"><nav><ShoppingBasket color="#c4f479"/>{nav.map(([nam
 </div>}</div>
 {printJob&&<div className="print-job" data-narrow={!desktop&&paper==='384'}><Receipt {...printJob}/></div>}
 {modal&&!printJob&&<div className={modal==='Product'?'shade pd-shade':'shade'}><div className="dialog" role="dialog" ><div className="spread"><h2>{modal==='Product'?(form.id?t('Edit product','භාණ්ඩය සංස්කරණය') : t('New product','නව භාණ්ඩයක්')):label(modal)}</h2><button aria-label="Close" onClick={()=>open(null)}><X/></button></div>
-{modal==='Item discount'?target?<div className="item-off">
+{modal==='Manual item'?<form className="editor" onSubmit={manualSubmit}>
+ <label>{t('Price (Rs.)','මිල (රු.)')}<input autoFocus required type="number" inputMode="decimal" min="0.01" max="99999999.99" step="0.01" placeholder="0.00" value={form.price} onChange={e=>change('price',e.target.value)}/></label>
+ <label>{t('Product name (optional)','භාණ්ඩයේ නම (අත්‍යවශ්‍ය නැත)')}<input maxLength={60} placeholder={t('Manual item','වෙනත් භාණ්ඩ')} value={form.name} onChange={e=>change('name',e.target.value)}/></label>
+ <small>{t('This bill only · No stock changes','මෙම බිලට පමණි · තොගය වෙනස් නොවේ')}</small>
+ <button className="primary" type="submit"><Plus/>{t('Add to bill','බිලට එකතු කරන්න')}</button>
+</form>:modal==='Item discount'?target?<div className="item-off">
  <b>{si?target.si:target.name}</b>
  <div className="spread"><span>{rs(target.price)} / {target.unit}</span><span>× {target.count}</span></div>
  <div className="row">{[false,true].map(percent=><button key={String(percent)} className={form.percent===percent?'green':''} onClick={()=>set({...form,percent,value:''})}>{percent?'Percent (%)':'Rs. / '+target.unit}</button>)}</div>

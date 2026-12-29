@@ -89,12 +89,15 @@ const money=n=>Math.round((n+Number.EPSILON)*100)/100
 export async function enqueue(v,b){
  if(b.approval||(b.discount||b.lines?.some(l=>l.unitDiscount))&&v.me.role!=='ADMIN')throw Error('Administrator approval needs a connection.')
  if(!b.lines?.length||b.total<=0||!Number.isFinite(b.received))throw Error('Check payment and quantities.')
- const items=b.lines.map(({id,count,unitDiscount=0})=>{
-  const p=v.products.find(p=>p.id===id)
+ const items=b.lines.map(line=>{
+  const {id,count,unitDiscount=0}=line
+  const saved=v.products.find(p=>p.id===id)
+  if(line.manual&&(saved||!/^manual:[a-f0-9-]{36}$/.test(id)||typeof line.name!=='string'||line.name.length>60||!Number.isFinite(line.price)||line.price<=0||line.price>=1e8||money(line.price)!==line.price))throw Error('Check manual item.')
+  const p=line.manual?{...line,unit:'Each',category:'Manual items',mrp:line.price,cost:0}:saved
   if(!p||p.disabled||!Number.isFinite(count)||count<=0||p.unit==='Each'&&!Number.isInteger(count))throw Error('Check the product and quantity.')
   if(!Number.isFinite(unitDiscount)||unitDiscount<0||money(unitDiscount)!==unitDiscount||unitDiscount&&unitDiscount>=p.price)throw Error('Check item discount.')
   const {name,si,category,unit,mrp,cost}=p,price=money(p.price-unitDiscount)
-  return {id,name,si,category,unit,price,mrp,cost,count,sum:money(price*count),...(unitDiscount?{unitDiscount,originalPrice:p.price}:{})}
+  return {...(p.manual?{manual:true}:{}),id,name,si,category,unit,price,mrp,cost,count,sum:money(price*count),...(unitDiscount?{unitDiscount,originalPrice:p.price}:{})}
  })
  const subtotal=money(items.reduce((n,p)=>n+p.sum,0)),total=b.total
  if(money(subtotal-(b.discount||0))!==total)throw Error('Check the total before continuing.')
@@ -106,7 +109,7 @@ export async function enqueue(v,b){
   change:money(b.received-cash),savings:money(items.reduce((n,p)=>n+p.mrp*p.count,0)-total),
   store:{name,address,phone,footer,logo},provisional:true}
  const event={type:'sale',id:b.request,actor:v.me.id,name:v.me.name,register:v.reg,time,data}
- const payload={method:b.method,lines:b.lines.map(({id,count,unitDiscount})=>({id,count,...(unitDiscount?{unitDiscount}:{})})),discount:b.discount||0,
+ const payload={method:b.method,lines:b.lines.map(({id,count,unitDiscount,manual,name,price})=>({id,count,...(manual?{manual:true,name,price}:{}),...(unitDiscount?{unitDiscount}:{})})),discount:b.discount||0,
   customer:b.customer||'',customerId:b.customerId||'',request:b.request,total,received:b.received,offlineTime:time}
  await put(prefix(v)+b.request,{time,payload,event})
  return event

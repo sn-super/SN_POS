@@ -129,6 +129,32 @@ console.log('Verified catalog rollback, replacement, replay and one-time limit')
  console.log('Verified per-item discounts, held bill, offline approval, sync and partial refunds')
  console.log('Verified same-barcode variations, offline prices, receipt and independent quantities')
 }
+{
+ const before=await call('state')
+ const manual=(price,name='Manual item')=>({manual:true,id:'manual:'+crypto.randomUUID(),name,si:name==='Manual item'?'වෙනත් භාණ්ඩ':name,price,count:1})
+ const lines=[manual(123.45),manual(45,'පොල්'),manual(75)]
+ for(const invalid of [manual(0),manual(-1),manual(1.123),{...manual(10),id:before.products[0].id}]){
+  assert.ok((await call('draft',{lines:[invalid]})).error)
+ }
+ const held=await call('hold',{lines})
+ assert.equal(held.data.lines[0].price,123.45)
+ const resumed=await call('resume',{id:held.id})
+ assert.equal(resumed.data.lines[1].name,'පොල්')
+ const request=crypto.randomUUID()
+ const ticket=await enqueue(before,{lines,method:'Cash',total:243.45,received:250,request})
+ assert.equal(ticket.data.items[0].si,'වෙනත් භාණ්ඩ')
+ const payload=(await pending(before)).find(r=>r.payload.request===request).payload
+ const sale=await call('sale',payload)
+ assert.equal(sale.data.total,243.45)
+ assert.equal(sale.data.items[1].si,'පොල්')
+ assert.equal(sale.data.change,6.55)
+ await acknowledge(before,request)
+ assert.deepEqual((await call('state')).products,before.products)
+ const refund=await call('refund',{id:sale.id,request:crypto.randomUUID(),reason:'Test'})
+ assert.equal(refund.data.total,243.45)
+ assert.deepEqual((await call('state')).products,before.products)
+ console.log('Manual items, hold/resume, offline sync, refund and unchanged inventory verified')
+}
 await call('lock')
 assert.equal((await call('state')).error,'Session locked')
 console.log('Verified session restart, manual lock, offline login, updated catalog and queued sale')

@@ -28,6 +28,15 @@ function validOrEmpty(v){
  check(typeof v==='string'&&v.trim().length<=60,'Check variation name')
  return v.trim()
 }
+const manualId=id=>typeof id==='string'&&/^manual:[a-f0-9-]{36}$/.test(id)
+function manualItem(line){
+ check(manualId(line.id)&&!catalog.has(line.id),'Invalid manual item')
+ const price=number(line.price,0.01)
+ check(price===money(price)&&Number.isInteger(line.count),'Check manual price and quantity')
+ const name=(line.name??'').trim()
+ check(name.length<=60,'Use up to 60 characters for the item name')
+ return {manual:true,name:name||'Manual item',si:!name||name==='Manual item'?'වෙනත් භාණ්ඩ':name,price,mrp:price,category:'Manual items',unit:'Each',cost:0}
+}
 const valid=v=>{check(typeof v==='string'&&v.trim(),'Missing value');return v.trim()}
 const digest=(pin,salt)=>scryptSync(createHmac('sha256',key).update(pin).digest(),salt,32)
 function protect(text){
@@ -145,7 +154,7 @@ function replicate(b,credential){
     const d=e.data
     if(e.type==='sale'||e.type==='refund'){
      check(typeof d.invoice==='string'&&d.invoice.startsWith(label.replace('-','')+'-')&&Array.isArray(d.items)&&d.items.length)
-     for(const line of d.items)check(catalog.has(line.id)&&Number.isFinite(line.count)&&line.count>0)
+     for(const line of d.items)check((catalog.has(line.id)||line.manual===true&&manualId(line.id)&&line.unit==='Each'&&Number.isFinite(line.price)&&line.price>0)&&Number.isFinite(line.count)&&line.count>0)
      check(Number.isFinite(d.total)&&Number.isFinite(d.cash))
     }
     if(e.type==='product'){
@@ -303,10 +312,10 @@ if(!admin&&(a==='refund'||a==='sale'&&(b.discount||b.lines?.some(l=>l.unitDiscou
 let result
 try{result=db.transaction(()=>{
 const write=(type,data,id)=>record(type,data,u,id)
-const draft=()=>({lines:b.lines.map(l=>{const p=catalog.get(l.id);check(p)
+const draft=()=>({lines:b.lines.map(l=>{const p=l.manual===true?manualItem(l):catalog.get(l.id);check(p)
  const unitDiscount=number(l.unitDiscount??0)
  check(unitDiscount===money(unitDiscount)&&(!unitDiscount||unitDiscount<p.price),'Check item discount')
- return {id:l.id,count:number(l.count,0.001),...(unitDiscount?{unitDiscount}:{})}}),customer:String(b.customer||''),customerId:b.customerId||'',discount:number(b.discount||0)})
+ return {...(p.manual?p:{}),id:l.id,count:number(l.count,0.001),...(unitDiscount?{unitDiscount}:{})}}),customer:String(b.customer||''),customerId:b.customerId||'',discount:number(b.discount||0)})
 if(a==='draft'||a==='hold'){
 const v=draft()
 if(a==='draft')db.prepare("delete from events where json_extract(payload,'$.type')='draft' and json_extract(payload,'$.actor')=?").run(u.id)
@@ -352,10 +361,11 @@ return event(write(a,{invoice:source.invoice,method:source.method,original:b.id,
 }
 const {lines,customer,customerId,discount}=draft();check(discount===money(discount),'Use at most two decimal places')
 check(lines.length&&new Set(lines.map(l=>l.id)).size===lines.length,'Invalid cart')
-const items=lines.map(({id,count,unitDiscount=0})=>{
-const p=catalog.get(id);check(!p.disabled&&quantity(count)===count&&(p.unit!=='Each'||Number.isInteger(count)),'Invalid quantity')
+const items=lines.map(line=>{
+const {id,count,unitDiscount=0}=line
+const p=line.manual?line:catalog.get(id);check(!p.disabled&&quantity(count)===count&&(p.unit!=='Each'||Number.isInteger(count)),'Invalid quantity')
 const {name,si,category,unit,mrp,cost}=p,price=money(p.price-unitDiscount)
-return {id,name,si,category,unit,price,mrp,cost,count,sum:money(price*count),...(unitDiscount?{unitDiscount,originalPrice:p.price}:{})}
+return {...(p.manual?{manual:true}:{}),id,name,si,category,unit,price,mrp,cost,count,sum:money(price*count),...(unitDiscount?{unitDiscount,originalPrice:p.price}:{})}
 })
 const sum=f=>money(items.reduce((n,p)=>n+f(p),0))
 const subtotal=sum(p=>p.sum),total=money(subtotal-discount),savings=money(sum(p=>money(p.mrp*p.count))-total)
