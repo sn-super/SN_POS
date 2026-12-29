@@ -45,7 +45,7 @@ export function updateCatalog(v:any){
  const {background, ...settings}=v.settings
  const raw=JSON.stringify({hosted:true,reg:v.reg,settings,
   me:{...v.me,role:'USER'},products:v.products.map(({cost,...p})=>p),
-  customers:v.customers.map(({name,id})=>({name,id})),history:[],draft:{},held:[],
+  customers:v.customers.map(({name,id,phone})=>({name,id,phone})),history:v.history.filter(e=>e.actor===v.me.id&&e.register===v.reg&&['open','close'].includes(e.type)).slice(-1),draft:{},held:[],
   pending:0,pendingSales:0})
  if(previous===raw)return saving
  previous=raw
@@ -87,6 +87,8 @@ export async function pending(v){
 export const acknowledge=(v,id)=>remove(prefix(v)+id)
 const money=n=>Math.round((n+Number.EPSILON)*100)/100
 export async function enqueue(v,b){
+ const shift=v.history.filter(e=>e.actor===v.me.id&&e.register===v.reg&&['open','close'].includes(e.type)).pop()
+ if(shift?.type!=='open'||b.shiftId&&shift.id!==b.shiftId)throw Error('Open a shift online before selling.')
  if(b.approval||(b.discount||b.lines?.some(l=>l.unitDiscount))&&v.me.role!=='ADMIN')throw Error('Administrator approval needs a connection.')
  if(!b.lines?.length||b.total<=0||!Number.isFinite(b.received))throw Error('Check payment and quantities.')
  const items=b.lines.map(line=>{
@@ -109,7 +111,7 @@ export async function enqueue(v,b){
   change:money(b.received-cash),savings:money(items.reduce((n,p)=>n+p.mrp*p.count,0)-total),
   store:{name,address,phone,footer,logo},provisional:true}
  const event={type:'sale',id:b.request,actor:v.me.id,name:v.me.name,register:v.reg,time,data}
- const payload={method:b.method,lines:b.lines.map(({id,count,unitDiscount,manual,name,price})=>({id,count,...(manual?{manual:true,name,price}:{}),...(unitDiscount?{unitDiscount}:{})})),discount:b.discount||0,
+ const payload={shiftId:shift.id,method:b.method,lines:b.lines.map(({id,count,unitDiscount,manual,name,price})=>({id,count,...(manual?{manual:true,name,price}:{}),...(unitDiscount?{unitDiscount}:{})})),discount:b.discount||0,
   customer:b.customer||'',customerId:b.customerId||'',request:b.request,total,received:b.received,offlineTime:time}
  await put(prefix(v)+b.request,{time,payload,event})
  return event

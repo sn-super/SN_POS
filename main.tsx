@@ -1,3 +1,5 @@
+import {Dash,People,ShiftPanel,SearchBox} from './Dashboard'
+import {rank,personMatch} from './search'
 import {Products,ProductEditor} from './Products'
 import {readProducts,billName} from './product-csv.js'
 import {prepare,updateCatalog,forgetKey,unlock,pending,enqueue,acknowledge,display} from './offline'
@@ -13,6 +15,7 @@ import '@fontsource/noto-sans-sinhala/700.css'
 import './style.css'
 import './workspace.css'
 import './settings.css'
+import './theme.css'
 const desktop=(window as any).snDesktop
 try{localStorage.removeItem('sn.publicWallpaper')}catch{}
 let promptInstall:any=null
@@ -409,15 +412,15 @@ React.useLayoutEffect(()=>{
   if(box.top<bounds.top||box.bottom>bounds.bottom)list.scrollTop+=box.top-bounds.top-(bounds.height-box.height)/2
  }
 },[draft])
-const path=i=>{go(i);open(null);search('');highlight(0);category('');buffer.current=''}
+const path=i=>{document.querySelector('.panel')?.scrollTo(0,0);go(i);open(null);search('');highlight(0);category('');buffer.current=''}
 const show=(title,v={})=>{set(v);open(title);buffer.current=''}
 const change=(key,v)=>set(f=>({...f,[key]:v}))
 const saveDraft=v=>{const x={lines,...draft,...v};setDraft(x);write=write.then(()=>api('draft',x)).catch(e=>notice(e.message))}
 const match=p=>{
 const term=q.trim().toLowerCase(),text=[p.name,p.si,p.aliases,p.barcode,p.id].join(' ').toLowerCase()
-return text.includes(term)||/^[a-z]{4,20}$/.test(term)&&text.split(' ').some(w=>Math.abs(w.length-term.length)<=1&&near(w,term))
+return rank(p,term)>0||text.includes(term)||/^[a-z]{4,20}$/.test(term)&&text.split(' ').some(w=>Math.abs(w.length-term.length)<=1&&near(w,term))
 }
-const active=products.filter(p=>!p.disabled),visible=active.filter(p=>(!cat||p.category===cat)&&match(p)).sort((a,b)=>q?Number((b.aliases||'').startsWith(q))-Number((a.aliases||'').startsWith(q)):Number(!!b.image)-Number(!!a.image))
+const active=products.filter(p=>!p.disabled),visible=active.filter(p=>(!cat||p.category===cat)&&match(p)).sort((a,b)=>q?rank(b,q.trim().toLowerCase())-rank(a,q.trim().toLowerCase()):Number(!!b.image)-Number(!!a.image))
 function put(p,n,replace=false){
 const idx=lines.findIndex(l=>l.id===p.id),count=Math.round((n+(!replace&&idx>=0?lines[idx].count:0))*1000)/1000
 if(!Number.isFinite(count)||count<0||count>=1e8||p.unit==='Each'&&!Number.isInteger(count))return notice('Check quantity')
@@ -446,7 +449,7 @@ if(options.length>1){input.current?.blur();scan.current?.blur();return show('Cho
 const p=options[0]||active.find(p=>p.id===v),e=history.find(e=>e.type==='sale'&&matchesInvoice(e,v))
 if(p)add(p);else if(e)show('Receipt',{sale:e,copy:true});else notice('Unknown barcode · '+v)
 }
-const pay=()=>cart.length&&show('Payment',{method:'Cash',received:'',cash:'',request:crypto.randomUUID()})
+const pay=()=>!opened?show('Open shift'):cart.length&&show('Payment',{method:'Cash',received:'',cash:'',request:crypto.randomUUID()})
 const hold=()=>cart.length&&send('hold',draft)
 async function send(action,b:any=form,print=false){
 if(saving.current)return
@@ -454,6 +457,7 @@ saving.current=true;wait(true)
 try{
 await write
 const r=await api(action,b)
+if(action==='open')path(0)
 if(action==='sale'||action==='hold'){setDraft({});select(0)}
 if(action==='sale'){if(r.data.provisional)notice('Saved on this device · waiting to sync');if(print)directPrint(r,false);else show('Receipt',{sale:r})}
 else if(action==='resume'){setDraft(r.data);select(0);path(0)}
@@ -469,7 +473,8 @@ const invalidPayment=!Number.isFinite(received)||received<0||round(received)!==r
 function finish(print){
 if(invalidPayment)return notice(isCredit&&!draft.customerId?'Select a customer for credit':'Check the amount received')
 if(!admin&&(draft.discount||lines.some(l=>l.unitDiscount))&&form.approval?.length!==6){if(form.confirm)notice('Enter a six-digit administrator PIN');return change('confirm',true)}
-send('sale',{...draft,total,method:form.method,received,cash,request:form.request,approval:form.approval},print)}
+if(!opened)return notice('Open a shift before selling')
+send('sale',{...draft,shiftId:shift.id,total,method:form.method,received,cash,request:form.request,approval:form.approval},print)}
 const target=modal==='Item discount'?cart.find(p=>p.id===form.lineId):null
 const reduction=target?(form.percent?round(target.price*Number(form.value)/100):Number(form.value)):0
 function applyItemDiscount(amount){
@@ -545,6 +550,7 @@ if((e.ctrlKey||e.metaKey)&&k.toLowerCase()==='p'){
 if(k==='F6'||e.ctrlKey&&k==='l'){prevent();lock();return}
 if(k==='Escape'){prevent();if(modal)open(null);else{path(0);focus.blur()}return}
 if(modal){
+if(focus.closest?.('.people-search'))return
 if(modal==='Choose variation'&&!e.altKey&&!e.ctrlKey&&!e.metaKey){
  const choices=Array.from(document.querySelectorAll<HTMLButtonElement>('.variant-list button'))
  const i=choices.indexOf(focus)
@@ -569,14 +575,14 @@ return}
 
 if(k==='F1'){prevent();show('Shortcuts');return}
 if(k==='F2'||e.ctrlKey&&k==='f'){prevent();path(0);setTimeout(()=>input.current?.focus());return}
-if(k==='F3'){prevent();path(0);show('Customer');return}
+if(opened&&k==='F3'){prevent();path(0);show('Customer');return}
 if(k==='F8'){prevent();path(1);return}
 if(k==='F12'){prevent();path(0);return}
 if(page===2&&k==='Enter'){
  const bill=saleList.find(e=>matchesInvoice(e,q.trim()))
  if(bill){prevent();show('Receipt',{sale:bill,copy:true})}
 }
-if(page!==0)return
+if(page!==0||!opened)return
 const actions={F4:()=>edit(item),F5:()=>edit(item),F7:hold,F9:pay,F11:()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()}
 if(actions[k]){prevent();actions[k]();return}
 if(focus===input.current||focus===scan.current){
@@ -607,9 +613,10 @@ const discounts=v=>round((v.discount||0)+sum(v.items,p=>p.unitDiscount?round(rou
 const reportRows=d.staff?.map(u=>{const list=bills.filter(e=>e.actor===u.id),n=list.filter(e=>e.type==='sale').length;return [u.name,n,net(v=>v.total,list),net(v=>v.cash,list),net(v=>v.total-v.cash-(v.credit||0),list),net(discounts,list),list.length-n,n?round(net(v=>v.total,list)/n):0]})
 const nBills=bills.filter(e=>e.type==='sale').length
 const details=[['Credit issued (net)',rs(net(v=>v.credit||0))],['Invoices',nBills],['Average bill',rs(nBills?sales/nBills:0)],['Cash',rs(net(v=>v.cash))],['Card',rs(net(v=>['Split','Card'].includes(v.method)?v.total-v.cash:0))],['Bank / QR',rs(net(v=>['Bank transfer','Bank Transfer','QR'].includes(v.method)?v.total:0))],['Discounts',rs(net(discounts))],['Returns',rs(sum(bills.filter(e=>e.type==='refund'),e=>e.data.total))],['Expenses',rs(expenses)]]
+const filterRows=(...cells)=>cells.join(' ').toLowerCase().includes(q.trim().toLowerCase())
 const headers=['Staff','Bills','Net sales','Cash','Other','Discounts','Refunds','Average']
-return <div className="app"><nav><ShoppingBasket color="#c4f479"/>{nav.map(([name,Icon],i)=>(admin||i<5)&&<button key={name} title={navName(i)} aria-label={navName(i)} className={page===i?'on':''} onClick={()=>path(i)}><Icon/></button>)}<div style={{flex:1}}/><button title="Shortcuts" onClick={()=>show('Shortcuts')}><Keyboard/></button><button title="Lock F6" onClick={lock}><LockKeyhole/></button></nav>
-<div className="workspace"><header><h2>{page===0?t('Create Transaction','නව විකිණීම'):navName(page)}</h2><Status info={d}/>{d.hosted&&!localLogin&&<button className="offline-action" onClick={()=>networkMode(!paused)}>{paused?'Go online':'Work offline'}</button>}<button aria-label="Printer settings" title="Printer settings" onClick={()=>show('Printer')}><Printer/></button><button onClick={toggle}><Languages/>{si?'EN':'සිං'}</button><button onClick={lock}>{me.name}<LockKeyhole/></button></header>
+return <div className="app"><nav><div className="shop-id"><ShoppingBasket/><strong>SN POS</strong></div>{nav.map(([name,Icon],i)=>(admin||i<5)&&<button key={name} title={navName(i)} aria-label={navName(i)} className={page===i?'on':''} onClick={()=>path(i)}><Icon/><span>{navName(i)}</span></button>)}<div style={{flex:1}}/><button title="Shortcuts" onClick={()=>show('Shortcuts')}><Keyboard/></button><button title="Lock F6" onClick={lock}><LockKeyhole/></button></nav>
+<div className="workspace"><header><h2>{page===0?t('Create Transaction','නව විකිණීම'):navName(page)}</h2><button className={opened?'shift-chip live':'shift-chip'} onClick={()=>path(4)}><Clock/>{opened?'Shift open':'Shift closed'}</button><Status info={d}/>{d.hosted&&!localLogin&&<button className="offline-action" onClick={()=>networkMode(!paused)}>{paused?'Go online':'Work offline'}</button>}<button aria-label="Printer settings" title="Printer settings" onClick={()=>show('Printer')}><Printer/></button><button onClick={toggle}><Languages/>{si?'EN':'සිං'}</button><button onClick={lock}>{me.name}<LockKeyhole/></button></header>
 {failedPrint&&!printJob&&<div className="offline-note print-warning" role="alert">
  <Printer/><span><b>Check printer · {failedPrint.sale.data.invoice}</b> {failedPrint.reason} Check paper before retrying.</span>
  <button onClick={()=>show('Printer')}>Printer settings</button>
@@ -618,7 +625,7 @@ return <div className="app"><nav><ShoppingBasket color="#c4f479"/>{nav.map(([nam
 </div>}
 {(d.offline||d.localCount>0)&&<div className="offline-note"><Cloud/>{d.localCount||0} sales on this device · {d.localError||(localLogin?'Sign in online with the same account to sync':d.offline?'Offline · sales saved here until reconnection':'Waiting to sync')}
 {localLogin?<button onClick={lock}>Sign in</button>:<button onClick={()=>networkMode(false)}>{paused?'Go online':'Retry sync'}</button>}</div>}
-{page===0?<div className="sale"><section className="catalog"><div className="row"><label className="search"><Search/><input inputMode="none" ref={input} value={q} placeholder={t('Search products… (F2)','භාණ්ඩ සොයන්න')} onChange={e=>{search(e.target.value);highlight(0);category('')}}/></label><label className="search"><ScanLine/><input inputMode="numeric" placeholder="Barcode or SKU" title="Enter 0 for a manual item" ref={scan}/></label><button className="green" onClick={()=>code(scan.current.value)}>Add</button><button onClick={()=>path(1)}><PauseCircle/>{navName(1)}</button></div>
+{page===0&&!opened?<div className="gate"><div className="ds-box"><Clock size={36}/><h2>Open a shift to start selling</h2><p>{me.name} · {d.reg}</p><p>{d.offline?'Connect to open a shift. You can continue offline once it is open.':'Count the opening cash in your drawer and enter the amount.'}</p><button className="primary" disabled={d.offline||!!d.localCount} onClick={()=>show('Open shift')}>Open shift</button><button onClick={()=>path(4)}>Shift history</button></div></div>:page===0?<div className="sale"><section className="catalog"><div className="row"><label className="search"><Search/><input inputMode="none" ref={input} value={q} placeholder={t('Search products… (F2)','භාණ්ඩ සොයන්න')} onChange={e=>{search(e.target.value);highlight(0);category('')}}/></label><label className="search"><ScanLine/><input inputMode="numeric" placeholder="Barcode or SKU" title="Enter 0 for a manual item" ref={scan}/></label><button className="green" onClick={()=>code(scan.current.value)}>Add</button><button onClick={()=>path(1)}><PauseCircle/>{navName(1)}</button></div>
 <div className="row scroll">{['',...new Set<string>(active.map(p=>p.category))].map(c=><button className={c===cat?'chosen':''} key={c} onClick={()=>{category(c);search('');highlight(0)}}>{label(c)||t('All products','සියලු භාණ්ඩ')}{c===cat&&<b>{visible.length}</b>}</button>)}</div>
 <div className="cards">{visible.map((p,i)=><button key={p.id} title={[p.name,p.si,rs(p.price)+' / '+p.unit,p.qty+' '+t('in stock','තොගයේ')].join(' · ')} className={'product '+(q&&i===index?'chosen':'')} onClick={()=>add(p)}><div className="image">{p.image?<img src={p.image} onError={e=>{if(!e.currentTarget.src.endsWith('/icon.svg'))e.currentTarget.src='/icon.svg'}}/>:<ShoppingBasket size={52}/>}<small className={p.qty<=p.min?'low':''}>{p.qty}</small></div><strong>{si?p.si:p.name}</strong><span>{si?p.name:p.si}</span><b>{rs(p.price)}{p.unit!=='Each'&&' / '+p.unit}</b><div><Plus/>{t('Add to cart','එකතු කරන්න')}</div></button>)}</div>{!visible.length&&<p>{products.length?'No matching products':'Add products in Products to start selling.'}</p>}</section>
 <section className="cart"><div className="row"><h3>{t('Transaction details','බිල්පත')}</h3><b>{cart.length}</b><button disabled={!cart.length} onClick={hold}><PauseCircle/>{t('Hold','රඳවන්න')}</button></div><button onClick={()=>show('Customer')}><UserPlus/>{draft.customer||t('Add customer','පාරිභෝගිකයා')}<ChevronRight/></button>
@@ -628,14 +635,16 @@ return <div className="app"><nav><ShoppingBasket color="#c4f479"/>{nav.map(([nam
 <div className="row"><button onClick={()=>put(p,Math.max(0,p.count-1),true)}><Minus/></button><button onClick={()=>edit(p)}>{p.count} {p.unit}</button><button onClick={()=>put(p,1)}><Plus/></button><button onClick={e=>{e.stopPropagation();put(p,0,true)}}><Trash2/></button></div></section>)}</div>
 <section><div className="spread">{t('Subtotal','උප එකතුව')}<span>{rs(subtotal)}</span></div><button disabled={!cart.length} onClick={()=>show('Discount',{value:''})}>{t('Discount','වට්ටම')} {rs(draft.discount||0)}</button><h3 className="spread">{t('Total','එකතුව')}<span>{rs(total)}</span></h3></section><button disabled={!total} className="primary" onClick={pay}>{t('Review & pay','ගෙවන්න')} · F9 <ArrowRight/></button></section></div>:
 <div className="panel">
-{page===1&&table(['Cashier','Held at','Items','Customer',''],d.held.map(h=>[h.name,date(h.time),h.data.lines.length,h.data.customer,<div className="row">{me.id===h.actor&&<button onClick={async()=>{if(cart.length&&!await hold())return;send('resume',{id:h.id})}}>Resume</button>}{admin&&<button onClick={()=>show('Transfer',{id:h.id})}>Transfer</button>}</div>]))}
-{page===2&&<>{admin&&<button onClick={()=>exportCSV([['Invoice','Time','Type','Cashier','Method','Amount'],...history.filter(e=>['sale','refund'].includes(e.type)).map(e=>[e.data.invoice,date(e.time),e.type,e.name,e.data.method,e.data.total])])}>Export all sales</button>}<input autoFocus inputMode="none" placeholder="Invoice, customer or cashier" value={q} onChange={e=>search(e.target.value)}/>{salesTable(saleList.filter(e=>matchesInvoice(e,q.trim().toUpperCase())||[e.name,e.data.customer,e.data.invoice,e.data.offlineRef,day(e.time),e.data.method,...e.data.items.flatMap(p=>[p.name,p.si])].join(' ').toLowerCase().includes(q.toLowerCase())).reverse())}</>}
-{(page===3||page===7)&&<><button className="green" onClick={()=>person(page===3?'Customer details':'Supplier')}><Plus/>Add {page===3?'customer':'supplier'}</button>{table(page===3?['Name','Phone',admin?'Credit balance':'Credit on my sales']:['Name','Phone'],(page===3?d.customers:d.suppliers).map(p=>page===3?[p.name,p.phone,rs(net(v=>v.credit||0,history.filter(e=>['sale','refund'].includes(e.type)&&e.data.customerId===p.id)))]:[p.name,p.phone]))}</>}
+{page===1&&<><SearchBox {...{q,search}} placeholder="Find held sale by cashier or customer"/>{table(['Cashier','Held at','Items','Customer',''],d.held.filter(h=>filterRows(h.name,h.data.customer)).map(h=>[h.name,date(h.time),h.data.lines.length,h.data.customer,<div className="row">{me.id===h.actor&&<button onClick={async()=>{if(cart.length&&!await hold())return;send('resume',{id:h.id})}}>Resume</button>}{admin&&<button onClick={()=>show('Transfer',{id:h.id})}>Transfer</button>}</div>]))}</>}
+{page===2&&<>{admin&&<button onClick={()=>exportCSV([['Invoice','Time','Type','Cashier','Method','Amount'],...history.filter(e=>['sale','refund'].includes(e.type)).map(e=>[e.data.invoice,date(e.time),e.type,e.name,e.data.method,e.data.total])])}>Export all sales</button>}<SearchBox {...{q,search}} placeholder="Invoice, customer or cashier"/>{salesTable(saleList.filter(e=>matchesInvoice(e,q.trim().toUpperCase())||[e.name,e.data.customer,e.data.invoice,e.data.offlineRef,day(e.time),e.data.method,...e.data.items.flatMap(p=>[p.name,p.si])].join(' ').toLowerCase().includes(q.toLowerCase())).reverse())}</>}
+{(page===3||page===7)&&<><SearchBox {...{q,search}} placeholder="Search by name or phone"/><button className="green" onClick={()=>person(page===3?'Customer details':'Supplier')}><Plus/>Add {page===3?'customer':'supplier'}</button>{table(page===3?['Name','Phone',admin?'Credit balance':'Credit on my sales']:['Name','Phone'],(page===3?d.customers:d.suppliers).filter(c=>personMatch(c,q)).map(p=>page===3?[p.name,p.phone,rs(net(v=>v.credit||0,history.filter(e=>['sale','refund'].includes(e.type)&&e.data.customerId===p.id)))]:[p.name,p.phone]))}</>}
 {page===7&&<><h3>Goods received</h3>{table(['GRN','Supplier','Reference','Item','Batch','Expiry','Qty','Cost','Paid','Due'],history.filter(e=>e.type==='purchase').reverse().map(e=>[e.id.slice(0,8),e.data.supplier,e.data.reason,e.data.name,e.data.batch,e.data.expiry,e.data.delta,rs(e.data.total),rs(e.data.paid),rs(e.data.balance)]))}</>}
-{page===4&&<>{opened&&<div className="row">Sales since opening · {rs(net(v=>v.total,history.slice(history.indexOf(shift)+1).filter(e=>e.actor===me.id&&e.register===d.reg&&['sale','refund'].includes(e.type))))}{admin&&<><button onClick={()=>show('Deposit')}>Deposit</button><button onClick={()=>show('Withdraw')}>Withdraw</button></>}</div>}<button className="green" onClick={()=>show(opened?'Close shift':'Open shift')}>{opened?'Close shift':'Open shift'}</button>{table(['Cashier','Register','Time','Shift','Cash','Expected','Variance'],history.filter(e=>['open','close'].includes(e.type)).reverse().map(e=>[e.name,e.register,date(e.time),e.type,rs(e.data.amount),e.type==='close'?rs(e.data.expected):'—',e.type==='close'?rs(e.data.amount-e.data.expected):'—']))}</>}
-{(page===5||page===9)&&<><div className="spread"><button className="primary" onClick={()=>path(0)}><ShoppingCart/>{navName(0)}<ArrowRight/></button>{range}</div>
+{page===4&&<ShiftPanel {...{d,shift,opened,admin,show,table,date}}/>}
+{page===5&&<><Dash {...{d,day,path,opened,show,si}} report={(start,end)=>{since(start);until(end);path(9)}}/>
+<div className="spread"><h3>Recent sales</h3><button onClick={()=>path(2)}>All sales <ArrowRight/></button></div>{salesTable(saleList.slice(-6).reverse())}</>}
+{page===9&&<><div className="spread"><button className="primary" onClick={()=>path(0)}><ShoppingCart/>{navName(0)}<ArrowRight/></button>{range}</div>
 <div className="stats">{[[t('Sales','විකුණුම්'),rs(sales)],['Gross profit',rs(gross)],['Net profit',rs(gross-expenses)],['Stock value',rs(sum(products,p=>p.cost*p.qty))],['Low stock',low.length],['Pending sync',d.pending],...details].map(([k,v])=><section key={k}>{label(k)}<h2>{v}</h2></section>)}</div>
-{page===5?<><InstallApp/>{admin&&<ProductImport {...{products,refresh,table}}/>}<div className="row">{nav.slice(6).map(([label,Icon],i)=><button className={i===0?'green':''} key={label} onClick={()=>path(i+6)}><Icon/>{navName(i+6)}</button>)}</div>{!!low.length&&<button onClick={()=>path(6)}>Check stock · {low.slice(0,6).map(p=>p.name+' ('+p.qty+')').join(', ')}</button>}<h3>Recent sales</h3>{salesTable(bills.filter(e=>e.type==='sale').slice(-10).reverse())}</>:<><div className="spread"><h3>Cashier performance</h3><button onClick={()=>exportCSV([headers,...reportRows])}>Export CSV</button></div>{table(headers,reportRows)}
+<div className="spread"><h3>Cashier performance</h3><button onClick={()=>exportCSV([headers,...reportRows])}>Export CSV</button></div>{table(headers,reportRows)}
 <h3>Products sold</h3>{table(['Product','Quantity','Before bill discounts','Cost'],products.map(p=>{const line=v=>v.items.find(l=>l.id===p.id);return [p.name,net(v=>line(v)?.count||0),rs(net(v=>line(v)?.sum||0)),rs(net(v=>(line(v)?.count||0)*(line(v)?.cost||0)))]}).filter(r=>r[1]))}
 <h3>Categories</h3>{table(['Category','Before bill discounts','Cost'],[...new Set(bills.flatMap(e=>e.data.items.map(p=>p.category)))].map(c=>[c,rs(net(v=>sum(v.items.filter(p=>p.category===c),p=>p.sum))),rs(net(v=>sum(v.items.filter(p=>p.category===c),p=>p.cost*p.count)))]))}
 <h3>Payment totals</h3>{table(['Method','Amount'],paymentMethods.map(m=>[m,rs(net(v=>{
@@ -643,15 +652,15 @@ return <div className="app"><nav><ShoppingBasket color="#c4f479"/>{nav.map(([nam
  if(m==='Credit')return v.credit||0
  if(m==='Card'&&v.method==='Split')return v.total-v.cash
  return (v.method==='Bank transfer'?'Bank Transfer':v.method)===m?v.total:0
-}))]))}</>}</>}
+}))]))}</>}
 {page===6&&admin&&<Products {...{products,show,path,t}}>
 <ProductImport {...{products,refresh,table}}/>
 <details><summary>Stock movements</summary>{table(['Time','Type','Product','Change','Reference','By'],history.filter(e=>['purchase','count','adjust'].includes(e.type)).reverse().map(e=>[date(e.time),e.type,e.data.name,e.data.delta,[e.data.supplier,e.data.reason].join(' '),e.name]))}</details></Products>}
-{page===8&&<><button className="green" onClick={()=>show('Expense')}>Record expense</button>{table(['Date','Expense','Amount'],history.filter(e=>e.type==='expense').map(e=>[date(e.time),e.data.name,rs(e.data.amount)]))}</>}
-{page===10&&<><button className="green" onClick={()=>show('Staff',{active:true})}>New cashier</button>{table(['Staff','Role','Status','PIN',''],d.staff.map(u=>[u.name,u.role,u.active?'Active':'Disabled',u.pin?'Set':'Not set',<button onClick={()=>show('Staff',{...u,pin:''})}>Edit / reset PIN</button>]))}</>}
+{page===8&&<><div className="ds-box spread"><div><small>Expenses in period</small><h2>{rs(expenses)}</h2></div>{range}</div><SearchBox {...{q,search}} placeholder="Expense or cashier"/><button className="green" onClick={()=>show('Expense')}>Record expense</button>{table(['Date','Cashier','Expense','Amount'],filtered.filter(e=>e.type==='expense'&&filterRows(e.name,e.data.name)).reverse().map(e=>[date(e.time),e.name,e.data.name,rs(e.data.amount)]))}</>}
+{page===10&&<><div className="ds-box spread"><h3>Staff access</h3><b>{d.staff.filter(u=>u.active).length} active · {d.staff.filter(u=>u.pin).length} with PIN</b></div><SearchBox {...{q,search}} placeholder="Staff name or role"/><button className="green" onClick={()=>show('Staff',{active:true})}>New cashier</button>{table(['Staff','Role','Status','PIN',''],d.staff.filter(u=>filterRows(u.name,u.role)).map(u=>[u.name,u.role,u.active?'Active':'Disabled',u.pin?'Set':'Not set',<button onClick={()=>show('Staff',{...u,pin:''})}>Edit / reset PIN</button>]))}</>}
 {page===11&&<><h3>{d.dev?'Local development · cloud disabled':d.sync} · {d.pending} pending</h3>{d.error}{d.hosted?<p>Cloudflare · Online register</p>:<p>Last sync {d.last?date(+d.last):'—'}</p>}<div className="row">{!d.hosted&&!d.dev&&<button onClick={()=>send('sync')}>Retry sync</button>}<button onClick={()=>api('backup').then(b=>desktop?notice(b.saved?'Backup saved':'Backup canceled'):save(b,d.hosted?'register.json':'register.sqlite')).catch(e=>notice(e.message))}>{d.hosted?'Export register JSON':'Backup SQLite database'}</button></div>{table(['Register','Last contact','Pending','Authorization'],d.devices.map(r=>[r.register,r.seen||'—',r.waiting??d.pending,r.revoked?'Revoked':r.register===d.reg?'This register':desktop?'Cloud managed':<button onClick={()=>send('revoke',{device:r.device})}>Revoke</button>]))}
 {table(['Pending event','Type'],d.queue.map(r=>[r.id,history.find(e=>e.id===r.id)?.type]))}</>}
-{page===12&&table(['Date','Register','Actor','Action','Record','Approval'],[...history].reverse().map(e=>[date(e.time),e.register,e.name,e.type,e.data.invoice||e.data.name||e.id,e.data.approved]))}
+{page===12&&<><SearchBox {...{q,search}} placeholder="Action, cashier, invoice or register"/>{table(['Date','Register','Actor','Action','Record','Approval'],[...history].reverse().filter(e=>filterRows(e.register,e.name,e.type,e.data.invoice,e.data.name)).map(e=>[date(e.time),e.register,e.name,e.type,e.data.invoice||e.data.name||e.id,e.data.approved]))}</>}
 {page===14&&admin&&<Stocktake key={d.countDraft?.id||'new'} {...{d,table,exportCSV,send,busy,notice}}/>}
  {page===13&&<div className="sn-settings">
  <section className="sn-top">
@@ -759,16 +768,16 @@ return <div className="app"><nav><ShoppingBasket color="#c4f479"/>{nav.map(([nam
 modal==='Receipt'?<><Receipt {...form}/><button className="primary" onClick={()=>directPrint(form.sale,form.copy??false)}><Printer/>{t('Print receipt','බිල්පත මුද්‍රණය කරන්න')}</button><button onClick={()=>path(0)}>{t('Back to sale','විකිණීමට ආපසු')}</button></>:modal==='Customer'?<><button onClick={()=>{saveDraft({customer:'',customerId:''});open(null)}}>Walk-in customer</button>{d.customers.map((c,i)=><button key={i} onClick={()=>{saveDraft({customer:c.name,customerId:c.id});open(null)}}>{c.name} · {c.phone}</button>)}<button onClick={()=>person('Customer details')}>New customer</button></>:modal==='Shortcuts'?table(['Key','Action'],[['F2','Search'],['F3','Customer'],['F4 / F5','Quantity / weight'],['F6','Lock'],['F7 / F8','Hold / retrieve'],['F9 / F10','Payment / print'],['F11 / F12','Fullscreen / POS'],['Ctrl + P','Last receipt'],['+ / − / Delete','Edit selected line'],['Esc','Back']]):
 modal==='Payment'?<>
 <h2 className="spread">{t('Total','එකතුව')}<span>{rs(total)}</span></h2>
-<div className="row payment-methods">{paymentMethods.map(m=><button className={form.method===m?'green':''} key={m} onClick={()=>set({...form,method:m,confirm:false,focus:'received',received:'',cash:''})}>{label(m)}</button>)}</div>
+<div className="row payment-methods">{paymentMethods.map(m=><button className={form.method===m?'green':''} key={m} onClick={()=>set({...form,method:m,showPad:false,confirm:false,focus:'received',received:'',cash:''})}>{label(m)}</button>)}</div>
 {form.confirm?<h3>Admin PIN · {'●'.repeat(form.approval?.length||0)}</h3>:<>
-{isCredit&&<><label className="credit-customer">{t('Customer','පාරිභෝගිකයා')}<select value={draft.customerId||''} onChange={e=>{const c=d.customers.find(v=>v.id===e.target.value);saveDraft({customer:c?.name||'',customerId:c?.id||''})}}><option value="">Select customer</option>{d.customers.map(c=><option value={c.id} key={c.id}>{c.name} · {c.phone}</option>)}</select></label>
+{isCredit&&<><People people={d.customers} selected={draft.customer} pick={c=>saveDraft({customer:c.name,customerId:c.id})}/>
 <div className="row credit-options">
  <button onClick={()=>change('received','')}>{t('Full credit','සම්පූර්ණ ණය')}</button>
  <button onClick={()=>change('received',String(round(total/2)))}>{t('Pay half','අඩක් ගෙවන්න')}</button>
  <b>{creditDue>0?t('Credit balance','ණය ශේෂය')+' '+rs(creditDue):t('Use Cash for full payment','සම්පූර්ණ ගෙවීමට මුදල් තෝරන්න')}</b>
 </div></>}
-{['Cash','Credit'].includes(form.method)&&<><button className="amount" onClick={()=>change('focus','received')}>{isCredit?t('Paid now','දැන් ගෙවූ මුදල'):t('Received','ලැබුණු මුදල')} {form.received||'0'}</button><div className="row">{form.method==='Cash'&&['Exact',100,200,500,1000,2000,5000,10000].map(n=><button key={n} onClick={()=>change('received',String(n==='Exact'?cash:n))}>{n}</button>)}</div>{form.method==='Cash'&&<b>{received>=cash?t('Change','ඉතිරි මුදල'):'Remaining'} {rs(Math.abs(received-cash))}</b>}</>}</>}
-{(form.confirm||['Cash','Credit'].includes(form.method))&&<Pad press={press} pin={form.confirm}/>}
+{['Cash','Credit'].includes(form.method)&&<><button className="amount" onClick={()=>set({...form,focus:'received',showPad:!form.showPad})}>{isCredit?t('Paid now','දැන් ගෙවූ මුදල'):t('Received','ලැබුණු මුදල')} {form.received||'0'}</button><div className="row">{form.method==='Cash'&&['Exact',100,200,500,1000,2000,5000,10000].map(n=><button key={n} onClick={()=>change('received',String(n==='Exact'?cash:n))}>{n}</button>)}</div>{form.method==='Cash'&&<b>{received>=cash?t('Change','ඉතිරි මුදල'):'Remaining'} {rs(Math.abs(received-cash))}</b>}</>}</>}
+{(form.confirm||form.method==='Cash'||isCredit&&form.showPad)&&<Pad press={press} pin={form.confirm}/>}
 <button className="primary" disabled={busy||invalidPayment} onClick={()=>finish(true)}>{t('Complete & print','ගෙවා මුද්‍රණය කරන්න')} · F10</button><button disabled={busy||invalidPayment} onClick={()=>finish(false)}>{t('Complete without print','මුද්‍රණය නොකර අවසන් කරන්න')}</button></>:form.p||modal==='Discount'?<>
 <strong>{form.p?.name||'Bill discount (Rs.)'}</strong><div className="amount">{form.value||0} {form.unit}</div>{form.p&&form.unit!=='Each'&&<div className="row">{[form.p.unit,form.p.unit==='kg'?'g':'ml'].map(v=><button className={v===form.unit?'green':''} key={v} onClick={()=>change('unit',v)}>{v}</button>)}</div>}<Pad press={press}/><button className="primary" onClick={confirm}>{t('Confirm','තහවුරු කරන්න')}</button></>:
 modal==='Product'?<ProductEditor key={form.id||'new'} {...{form,products,send,busy,t,show}} close={()=>open(null)}/>:<Editor {...{modal,form,change,d,admin,send,busy,notice}}/>}
@@ -777,15 +786,15 @@ function Editor({modal,form,change,d,admin,send,busy,notice}){
 
 
 const original=modal==='Refund'&&d.history.find(e=>e.id===form.id); const config={
-Staff:'name pin? active',Settings:'name address phone email? footer? logo',Purchase:'supplier amount cost paid? reason batch? expiry?',Count:'amount reason',Adjust:'amount reason',Supplier:'name contact? phone? address? email?', 'Customer details':'name phone?',Deposit:'name amount',Withdraw:'name amount',Expense:'name amount','Open shift':'amount','Close shift':'amount',Refund:'reason damaged'+(admin?'':' approval'),Transfer:'target'}
-const labels={si:'Sinhala name',qty:'Opening stock',price:'Selling price',min:'Low stock threshold',mrp:'MRP',pin:'New 6-digit PIN',approval:'Admin PIN',amount:({Count:'Physical stock',Adjust:'Stock change (+ / −)',Purchase:'Quantity received'})[modal]||'Amount (Rs.)',reason:modal==='Purchase'?'Invoice reference':'Reason'}
+Staff:'name pin? active',Settings:'name address phone email? footer? logo',Purchase:'supplier amount cost paid? reason batch? expiry?',Count:'amount reason',Adjust:'amount reason',Supplier:'name contact? phone? address? email?', 'Customer details':'name phone?','Cash in':'amount reason','Cash out':'amount reason',Expense:'name amount','Open shift':'amount','Close shift':'amount',Refund:'reason damaged'+(admin?'':' approval'),Transfer:'target'}
+const labels={si:'Sinhala name',qty:'Opening stock',price:'Selling price',min:'Low stock threshold',mrp:'MRP',pin:'New 6-digit PIN',approval:'Admin PIN',amount:({'Open shift':'Opening cash (Rs.)','Close shift':'Counted cash (Rs.)',Count:'Physical stock',Adjust:'Stock change (+ / −)',Purchase:'Quantity received'})[modal]||'Amount (Rs.)',reason:modal==='Purchase'?'Invoice reference':'Reason'}
 const options={unit:['Each','kg','L'],supplier:d.suppliers?.map(s=>s.name),target:d.staff?.filter(u=>u.active).map(u=>u.id)}
-const action=({'Customer details':'customer','Open shift':'open','Close shift':'close'})[modal]||modal.toLowerCase()
+const action=({'Cash in':'deposit','Cash out':'withdraw','Customer details':'customer','Open shift':'open','Close shift':'close'})[modal]||modal.toLowerCase()
 return <form className="editor" onSubmit={e=>{e.preventDefault();send(action)}}>{['Count','Purchase','Adjust'].includes(modal)&&<b>{form.name} · {form.qty} on hand</b>}
 {original&&<><b>Return quantities · {original.data.invoice}</b>{original.data.items.map(p=><label key={p.id}>{p.name} ({p.unit})<input required type="number" min="0" step={p.unit==='Each'?1:0.001} value={form.counts[p.id]} onChange={e=>change('counts',{...form.counts,[p.id]:+e.target.value})}/></label>)}</>}{config[modal].split(' ').map(k=>{
 const f=k.replace('?',''),numeric='price mrp qty min cost amount paid'.split(' ').includes(f),secret=['pin','approval'].includes(f)
 if(f==='qty'&&form.id||f==='active'&&form.role==='ADMIN')return null
 return <label key={k}>{labels[f]||f}
-{f==='footer'?<textarea rows={4} value={form[f]??''} onChange={e=>change(f,e.target.value)}/>:options[f]?<select required value={form[f]??''} onChange={e=>change(f,e.target.value)}><option value="">Select {f}</option>{options[f].map(v=><option value={v} key={v}>{f==='target'?d.staff.find(u=>u.id===v).name:v}</option>)}</select>:['image','logo'].includes(f)?<input type="file" accept="image/*" onChange={e=>{const file=e.target.files[0];if(!file)return;if(file.size>1500000)return notice('Choose an image under 1.5 MB');const reader=new FileReader();reader.onload=()=>change(f,reader.result);reader.readAsDataURL(file)}}/>:['active','disabled','damaged'].includes(f)?<input type="checkbox" checked={!!form[f]} onChange={e=>change(f,e.target.checked)}/>:<input required={!k.endsWith('?')} type={numeric?'number':f==='expiry'?'date':secret?'password':'text'} step="any" autoComplete="off" value={form[f]??''} onChange={e=>change(f,numeric&&e.target.value!==''?Number(e.target.value):e.target.value)}/>}</label>})}<button disabled={busy} className="primary">Save</button></form>}
+{f==='footer'?<textarea rows={4} value={form[f]??''} onChange={e=>change(f,e.target.value)}/>:options[f]?<select required value={form[f]??''} onChange={e=>change(f,e.target.value)}><option value="">Select {f}</option>{options[f].map(v=><option value={v} key={v}>{f==='target'?d.staff.find(u=>u.id===v).name:v}</option>)}</select>:['image','logo'].includes(f)?<input type="file" accept="image/*" onChange={e=>{const file=e.target.files[0];if(!file)return;if(file.size>1500000)return notice('Choose an image under 1.5 MB');const reader=new FileReader();reader.onload=()=>change(f,reader.result);reader.readAsDataURL(file)}}/>:['active','disabled','damaged'].includes(f)?<input type="checkbox" checked={!!form[f]} onChange={e=>change(f,e.target.checked)}/>:<input required={!k.endsWith('?')} type={numeric?'number':f==='expiry'?'date':secret?'password':'text'} step="any" autoComplete="off" value={form[f]??''} onChange={e=>change(f,numeric&&e.target.value!==''?Number(e.target.value):e.target.value)}/>}</label>})}<button disabled={busy} className="primary">{['Open shift','Close shift','Cash in','Cash out'].includes(modal)?modal:'Save'}</button></form>}
 createRoot(document.getElementById('root')).render(<App/>)
 

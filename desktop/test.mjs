@@ -34,6 +34,7 @@ for(const portable of [false,true]){
  await pc.invoke('staff',{id:'Cashier1',name:'Teller',pin,active:true},login.token)
  online=false
  const b={request:randomUUID(),method:'Cash',received:200,total:180,lines:[{id:item.data.id,count:2}]}
+ await pc.invoke('open',{amount:0},login.token)
  const sale=await pc.invoke('sale',b,login.token)
  assert.equal(sale.data.invoice,'REG02-000001')
  assert.equal((await pc.invoke('sale',b,login.token)).id,sale.id)
@@ -49,6 +50,7 @@ for(const portable of [false,true]){
  await pc.invoke('sync',{},login.token)
  assert.equal((await request('state',{},token)).products[0].qty,10)
  assert.equal((await pc.invoke('state',{},login.token)).pendingSales,0)
+ await request('open',{amount:0},token)
  await request('sale',{...b,request:randomUUID()},token)
  await pc.invoke('sync',{},login.token)
  assert.equal((await pc.invoke('state',{},login.token)).products[0].qty,8)
@@ -61,3 +63,4 @@ for(const portable of [false,true]){
  fs.rmSync(dir,{recursive:true,force:true})
  console.log('Verified pairing, offline restart, PIN, invoice, backup, replay, two-way sync and revocation, portable='+portable)
 }
+

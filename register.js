@@ -326,18 +326,25 @@ if(a==='customer')return write(a,{name:valid(b.name),phone:String(b.phone||'')})
 if(a==='deposit'||a==='withdraw'){
 check(admin)
 check(history.findLast(e=>own(e)&&local(e)&&['open','close'].includes(e.type))?.type==='open','Open a shift first')
-return write(a,{amount:number(b.amount,0.01),name:valid(b.name)})
+const reason=valid(b.reason||b.name),amount=number(b.amount,0.01)
+check(reason.length<=160&&amount===money(amount),'Check reason and amount')
+return write(a,{amount,reason,name:reason})
 }
 if(a==='open'||a==='close'){
 const last=history.findLast(e=>own(e)&&local(e)&&['open','close'].includes(e.type))
 check((last?.type==='open')===(a==='close'),'Check shift status')
 const expected=(last?.data.amount||0)+history.slice(history.indexOf(last)+1).filter(e=>own(e)&&local(e)).reduce((n,e)=>n+(['sale','refund'].includes(e.type)?(e.type==='sale'?1:-1)*e.data.cash:e.type==='deposit'?e.data.amount:['withdraw','expense'].includes(e.type)?-e.data.amount:0),0)
-return write(a,{amount:number(b.amount),expected:money(expected)})
+check(number(b.amount)===money(b.amount),'Use at most two decimal places');return write(a,{amount:b.amount,expected:money(expected)})
 }
 if(a==='sale'||a==='refund'){
 check(/^[a-f0-9-]{36}$/.test(b.request))
 const prior=db.prepare('select payload from events where id=?').get(b.request)
 if(prior){const e=JSON.parse(prior.payload);check(own(e)&&e.type===a);return event(e)}
+const shift=history.findLast(e=>own(e)&&local(e)&&['open','close'].includes(e.type))
+if(a==='sale'){
+ check(shift?.type==='open','Open a shift before selling')
+ check(!b.shiftId||b.shiftId===shift.id,'This bill belongs to another shift. Check My shift.')
+}
 const approved=approval?.name||u.name
 if(a==='refund'){
 const original=history.find(e=>e.type==='sale'&&e.id===b.id&&(admin||own(e)))
@@ -382,30 +389,9 @@ const seq=Number(get('seq')||0)+1;set('seq',seq)
 const {name,address,phone,footer,email,logo}=settings
 if(b.offlineTime!==undefined)check(Number.isSafeInteger(b.offlineTime)&&b.offlineTime>0,'Invalid offline sale time')
 const offlineRef=b.offlineTime?'OFF-'+b.request.replaceAll('-','').slice(0,12).toUpperCase():undefined
-return event(write(a,{offlineRef,offlineTime:b.offlineTime,items,customer,customerId,credit,discount,approved,subtotal,total,savings,method,cash,received,change:money(received-cash),invoice:reg.replaceAll('-','')+'-'+String(seq).padStart(6,'0'),store:{name,address,phone,footer,email,logo}},b.request))
+return event(write(a,{offlineRef,offlineTime:b.offlineTime,shiftId:shift.id,items,customer,customerId,credit,discount,approved,subtotal,total,savings,method,cash,received,change:money(received-cash),invoice:reg.replaceAll('-','')+'-'+String(seq).padStart(6,'0'),store:{name,address,phone,footer,email,logo}},b.request))
 }
 check(admin)
-if(a==='production-reset'){
- check(hosted&&admin&&s.online&&Date.now()-s.online<300000&&!get('productionReset')&&devices.size===1,'Fresh admin session required')
- const rows=db.prepare('select id from events order by rowid').all()
- check(b.confirm==='CLEAR TEST TRANSACTIONS'&&JSON.stringify(rows.map(r=>r.id))===JSON.stringify(b.ids)&&get('countDraft')===b.countDraft,'Register changed. Back up again.')
- const config=history.filter(e=>['enroll','staff','settings','revoke'].includes(e.type))
- const products=[...catalog.values()]
- check(products.length===b.products&&products.length>0,'Check catalog')
- db.exec('delete from events')
- const insert=db.prepare('insert into events values(?,?,1)')
- for(const e of config)insert.run(e.id,JSON.stringify(e))
- for(const p of products){
-  const e={id:uuid(),type:'product',data:p,actor:u.id,name:u.name,time:p.updated,register:reg,device}
-  insert.run(e.id,JSON.stringify(e))
- }
- set('countDraft','null')
- set('productionReset',Date.now())
- replay()
- check(JSON.stringify(products)===JSON.stringify([...catalog.values()]),'Catalog verification failed')
- sessions.clear()
- return {products:catalog.size,staff:staff.size,customers:customers.length}
-}
 if(a==='replace-catalog'){
  check(hosted&&s.online&&Date.now()-s.online<300000&&!get('catalogMigrated'),'Requires fresh administrator sign-in and unused migration')
  check(!get('countDraft')||get('countDraft')==='null','Finish inventory count first')
