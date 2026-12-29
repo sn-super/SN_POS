@@ -46,8 +46,11 @@ export function Products({products,show,path,t,children}){
  </div>
 }
 
-export function ProductEditor({form,products,send,busy,close,t}){
- const [p,set]=useState<any>(form),[error,warn]=useState(''),[loading,wait]=useState(false)
+export function ProductEditor({form,products,send,busy,close,t,show}){
+ const suffix=form.variation?' · '+form.variation:''
+ const base=v=>suffix&&v?.endsWith(suffix)?v.slice(0,-suffix.length):v
+ const [p,set]=useState<any>({...form,name:base(form.name),si:base(form.si)}),[error,warn]=useState(''),[loading,wait]=useState(false)
+ const siblings=products.filter(v=>v.id!==p.id&&v.barcode===p.barcode?.trim())
  const original=products.find(v=>v.id===form.id)
  const change=(k,v)=>{warn('');set(old=>({...old,[k]:v}))}
  const field=(k,label,numeric=false,optional=false)=><label>{label}<input type={numeric?'number':'text'} inputMode={numeric?'decimal':undefined} required={!optional} step={numeric?(k==='min'||k==='qty'?(p.unit==='Each'?1:.001):.01):undefined} min={numeric?k==='price'?0.01:0:undefined} value={p[k]??''} list={k==='category'?'product-categories':undefined} onChange={e=>change(k,e.target.value)}/></label>
@@ -70,9 +73,13 @@ export function ProductEditor({form,products,send,busy,close,t}){
   if(stale||loading||busy)return
   const name=p.name.trim(),barcode=p.barcode.trim()
   if(!name||!barcode||!p.category.trim())return warn('Enter a name, category and barcode.')
-  if(products.some(v=>v.id!==p.id&&v.barcode===barcode))return warn('This barcode already belongs to another product.')
+  const variation=(p.variation||'').trim()
+  const key=v=>(v||'').normalize('NFC').trim().replace(/\s+/g,' ').toLowerCase()
+  if(siblings.length&&!variation&&(!original||original.barcode!==barcode||original.variation))return warn('Enter a variation name for this shared barcode.')
+  if(siblings.some(v=>key(v.variation)===key(variation)))return warn('This variation already exists for this barcode.')
+  const tag=variation?' · '+variation:''
   if(mrp<Number(p.price))return warn('Regular price must be at least the selling price.')
-  send('product',{...p,name,barcode,si:p.si?.trim()||name,disabled:!!p.disabled,price:Number(p.price),cost:Number(p.cost),min:Number(p.min),qty:Number(p.qty),mrp})
+  send('product',{...p,variation,name:name+tag,barcode,si:(p.si?.trim()||name)+tag,disabled:!!p.disabled,price:Number(p.price),cost:Number(p.cost),min:Number(p.min),qty:Number(p.qty),mrp})
  }
  return <form className="pd-form" onSubmit={submit}>
   <div className="pd-body">
@@ -82,6 +89,15 @@ export function ProductEditor({form,products,send,busy,close,t}){
    <div className="pd-fields">{field('name','Product name')}{field('si','සිංහල නම · Bill name',false,true)}{field('barcode','Barcode')}{field('category','Category')}
    <datalist id="product-categories">{categories(products).map(c=><option key={c} value={c}/>)}</datalist>
    {field('aliases','Search keywords',false,true)}<label>Selling unit<select value={p.unit} onChange={e=>change('unit',e.target.value)}><option value="Each">Each</option><option value="kg">Kilogram (kg)</option><option value="L">Litre (L)</option></select></label></div>
+   <div className="variant-panel">
+    <div className="spread"><h4>Variations</h4>{original&&<button type="button" disabled={busy||loading||stale} onClick={()=>{
+     if((JSON.stringify(p)!==JSON.stringify({...form,name:base(form.name),si:base(form.si)}))&&!confirm('Discard unsaved edits and add a variation?'))return
+     show('Product',{...original,name:base(original.name),si:base(original.si),id:undefined,updated:undefined,price:'',mrp:'',variation:'',qty:0,disabled:false})
+    }}><Plus/>Add variation</button>}</div>
+    <label>Variation name<input maxLength={60} value={p.variation||''} placeholder="e.g. Small, 500 g, Premium" onChange={e=>change('variation',e.target.value)}/></label>
+    <small>Same barcode, separate price and stock. The variation appears on the bill.</small>
+    {siblings.map(v=><div className="spread" key={v.id}><span>{v.name}{v.disabled?' (inactive)':''}</span><b>{money(v.price)}</b></div>)}
+   </div>
    <h4>Pricing · Rs.</h4><div className="pd-fields pd-pricing">{field('cost','Cost',true)}{field('price','Selling price',true)}{field('mrp','Regular price',true,true)}</div>
    <div className="pd-info">Profit per {unit(p)} <b>{Number(p.cost)>0?money(Number(p.price||0)-Number(p.cost)):"Enter cost"}</b></div>
    <h4>Inventory</h4><div className="pd-fields">{form.id?<label>Current stock<output>{original?.qty} {unit(original||p)}</output></label>:field('qty','Opening stock',true)}{field('min','Low stock alert',true)}</div>

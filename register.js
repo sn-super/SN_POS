@@ -13,6 +13,21 @@ set('register',reg)
 const check=(v,msg='Access denied')=>{if(!v)throw Error(msg)}
 const money=n=>Math.round((n+Number.EPSILON)*100)/100,quantity=n=>Math.round(n*1000)/1000
 const number=(v,min=0)=>{check(typeof v==='number'&&Number.isFinite(v)&&v>=min&&v<1e8,'Invalid amount');return v}
+// A shared barcode has at most one original and distinct, explicitly named variations.
+function validateVariation(id,barcode,value){
+ const variation=value==null?'':validOrEmpty(value)
+ const key=v=>(v||'').normalize('NFC').trim().replace(/\s+/g,' ').toLowerCase()
+ const others=[...catalog.values()].filter(p=>p.id!==id&&p.barcode===barcode)
+ if(others.length){
+  check(variation||catalog.get(id)?.barcode===barcode&&!catalog.get(id)?.variation,'Barcode already used. Enter a variation name.')
+  check(!others.some(p=>key(p.variation)===key(variation)),'Variation already exists for this barcode')
+ }
+ return variation
+}
+function validOrEmpty(v){
+ check(typeof v==='string'&&v.trim().length<=60,'Check variation name')
+ return v.trim()
+}
 const valid=v=>{check(typeof v==='string'&&v.trim(),'Missing value');return v.trim()}
 const digest=(pin,salt)=>scryptSync(createHmac('sha256',key).update(pin).digest(),salt,32)
 function protect(text){
@@ -135,7 +150,7 @@ function replicate(b,credential){
     }
     if(e.type==='product'){
      valid(d.name);valid(d.id);valid(d.barcode);number(d.price);number(d.cost);number(d.mrp)
-     check(![...catalog.values()].some(p=>p.id!==d.id&&p.barcode===d.barcode),'Another product has this barcode')
+     validateVariation(d.id,d.barcode,d.variation)
     }
     if(e.type==='settings'){valid(d.name);delete d.background;d.minutes=0}
     if(['count','purchase','adjust'].includes(e.type))check(catalog.has(d.id)&&Number.isFinite(d.delta))
@@ -417,9 +432,9 @@ const p=catalog.get(b.id)
 if(a==='product'){
 if(b.id)check(p&&(!b.updated||p.updated===b.updated),'This product changed. Reopen it before saving.')
 const {name,si,category,barcode,unit,aliases,image,disabled}=b
-valid(barcode);check(!list.some(v=>v.id!==b.id&&v.barcode===barcode.trim()),'Barcode already used')
+const variation=validateVariation(b.id,valid(barcode),b.variation??p?.variation)
 check(['Each','kg','L'].includes(unit)&&number(b.mrp)>=number(b.price,.01),'Check MRP and unit')
-return write(a,{id:p?.id||uuid(),name:valid(name),si:valid(si),category:valid(category),barcode:valid(barcode),aliases,image,unit,disabled,price:money(b.price),mrp:money(b.mrp),cost:money(number(b.cost)),qty:p?.qty??number(b.qty),min:number(b.min)})
+return write(a,{id:p?.id||uuid(),name:valid(name),si:valid(si),category:valid(category),barcode:valid(barcode),variation,aliases,image,unit,disabled,price:money(b.price),mrp:money(b.mrp),cost:money(number(b.cost)),qty:p?.qty??number(b.qty),min:number(b.min)})
 }
 if(['purchase','count','adjust'].includes(a)){
 check(p)

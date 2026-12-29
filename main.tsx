@@ -320,7 +320,9 @@ if(!current)return <><div className="row"><select onChange={e=>choose(e.target.v
 function submit(options){send('stocktake',{id:current.id,counts,reason,...options})}
 return <><p>Count against opening stock. Sales and deliveries since the snapshot remain in inventory. Blank quantities are skipped.</p><div className="row"><input autoFocus placeholder="Scan or find product" value={q} onChange={e=>search(e.target.value)} onKeyDown={e=>{
 if(e.key!=='Enter')return
-const p=current.snapshot.find(p=>p.barcode===q)
+const matches=current.snapshot.filter(p=>p.barcode===q)
+if(matches.length>1)return notice('Shared barcode · enter counts for the matching rows below')
+const p=matches[0]
 if(!p)return notice('No matching barcode')
 set({...counts,[p.id]:Number(counts[p.id]||0)+1});search('')
 }}/><button onClick={()=>submit({})}>Save draft</button><button onClick={()=>{if(window.confirm('Discard current count?'))submit({cancel:true})}}>Discard</button></div>
@@ -408,7 +410,9 @@ function matchesInvoice(e,v){
 }
 function code(v){
 buffer.current='';if(scan.current)scan.current.value=''
-const p=active.find(p=>p.barcode===v||p.id===v),e=history.find(e=>e.type==='sale'&&matchesInvoice(e,v))
+const options=active.filter(p=>p.barcode===v.trim())
+if(options.length>1){input.current?.blur();scan.current?.blur();return show('Choose variation',{barcode:v.trim()})}
+const p=options[0]||active.find(p=>p.id===v),e=history.find(e=>e.type==='sale'&&matchesInvoice(e,v))
 if(p)add(p);else if(e)show('Receipt',{sale:e,copy:true});else notice('Unknown barcode · '+v)
 }
 const pay=()=>cart.length&&show('Payment',{method:'Cash',received:'',cash:'',request:crypto.randomUUID()})
@@ -632,7 +636,11 @@ return <div className="app"><nav><ShoppingBasket color="#c4f479"/>{nav.map(([nam
 </div>}</div>
 {printJob&&<div className="print-job" data-narrow={!desktop&&paper==='384'}><Receipt {...printJob}/></div>}
 {modal&&!printJob&&<div className={modal==='Product'?'shade pd-shade':'shade'}><div className="dialog" role="dialog" ><div className="spread"><h2>{modal==='Product'?(form.id?t('Edit product','භාණ්ඩය සංස්කරණය') : t('New product','නව භාණ්ඩයක්')):label(modal)}</h2><button aria-label="Close" onClick={()=>open(null)}><X/></button></div>
-{modal==='Printer'?<>
+{modal==='Choose variation'?<>
+ <p><ScanLine size={16}/> {form.barcode}</p>
+ <div className="variant-list">{active.filter(p=>p.barcode===form.barcode).map(p=>
+  <button key={p.id} onClick={()=>add(p)}><span>{si?p.si:p.name}<small>{p.qty} {p.unit} in stock</small></span><strong>{rs(p.price)}{p.unit!=='Each'?' / '+p.unit:''}</strong></button>)}</div>
+</>:modal==='Printer'?<>
  <div className="printer-card"><Printer/><div><b>Thermal receipt printer</b><p>System printer or direct USB</p></div></div>
  {desktop?<div className="windows-print">
   <b>Windows desktop · Silent printing</b>
@@ -686,7 +694,7 @@ modal==='Payment'?<>
 {(form.confirm||['Cash','Credit'].includes(form.method))&&<Pad press={press} pin={form.confirm}/>}
 <button className="primary" disabled={busy||invalidPayment} onClick={()=>finish(true)}>{t('Complete & print','ගෙවා මුද්‍රණය කරන්න')} · F10</button><button disabled={busy||invalidPayment} onClick={()=>finish(false)}>{t('Complete without print','මුද්‍රණය නොකර අවසන් කරන්න')}</button></>:form.p||modal==='Discount'?<>
 <strong>{form.p?.name||'Bill discount (Rs.)'}</strong><div className="amount">{form.value||0} {form.unit}</div>{form.p&&form.unit!=='Each'&&<div className="row">{[form.p.unit,form.p.unit==='kg'?'g':'ml'].map(v=><button className={v===form.unit?'green':''} key={v} onClick={()=>change('unit',v)}>{v}</button>)}</div>}<Pad press={press}/><button className="primary" onClick={confirm}>{t('Confirm','තහවුරු කරන්න')}</button></>:
-modal==='Product'?<ProductEditor {...{form,products,send,busy,t}} close={()=>open(null)}/>:<Editor {...{modal,form,change,d,admin,send,busy,notice}}/>}
+modal==='Product'?<ProductEditor key={form.id||'new'} {...{form,products,send,busy,t,show}} close={()=>open(null)}/>:<Editor {...{modal,form,change,d,admin,send,busy,notice}}/>}
 </div></div>}</div>}
 function Editor({modal,form,change,d,admin,send,busy,notice}){
 
