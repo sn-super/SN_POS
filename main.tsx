@@ -531,6 +531,21 @@ if((e.ctrlKey||e.metaKey)&&k.toLowerCase()==='p'){
 if(k==='F6'||e.ctrlKey&&k==='l'){prevent();lock();return}
 if(k==='Escape'){prevent();if(modal)open(null);else{path(0);focus.blur()}return}
 if(modal){
+if(modal==='Choose variation'&&!e.altKey&&!e.ctrlKey&&!e.metaKey){
+ const choices=Array.from(document.querySelectorAll<HTMLButtonElement>('.variant-list button'))
+ const i=choices.indexOf(focus)
+ if(choices.length&&['ArrowDown','ArrowRight','ArrowUp','ArrowLeft','Home','End'].includes(k)){
+  prevent()
+  const step=k==='ArrowDown'||k==='ArrowRight'?1:-1
+  const next=k==='Home'?0:k==='End'?choices.length-1:i<0?0:(i+step+choices.length)%choices.length
+  choices[next].focus({preventScroll:true})
+  choices[next].scrollIntoView({block:'nearest'})
+ }else if(k==='Enter'&&i>=0){
+  prevent()
+  if(!e.repeat)choices[i].click()
+ }
+ return
+}
 if(modal==='Receipt'&&k==='F10'){prevent();directPrint(form.sale,form.copy??false)}
 if(['Payment','Quantity','Weight','Volume','Discount','Item discount'].includes(modal)){
 if(focus.tagName==='SELECT'&&k==='Enter')return
@@ -680,8 +695,9 @@ return <div className="app"><nav><ShoppingBasket color="#c4f479"/>{nav.map(([nam
  <div className="row">{!!target.unitDiscount&&<button onClick={()=>applyItemDiscount(0)}>Remove discount</button>}<button className="primary" onClick={confirm}>{t('Apply discount','වට්ටම යොදන්න')}</button></div>
 </div>:<p>Item unavailable</p>:modal==='Choose variation'?<>
  <p><ScanLine size={16}/> {form.barcode}</p>
- <div className="variant-list">{active.filter(p=>p.barcode===form.barcode).map(p=>
-  <button key={p.id} onClick={()=>add(p)}><span>{si?p.si:p.name}<small>{p.qty} {p.unit} in stock</small></span><strong>{rs(p.price)}{p.unit!=='Each'?' / '+p.unit:''}</strong></button>)}</div>
+ <small>{t('↑ ↓ Move · Enter Select · Esc Cancel','↑ ↓ මාරු කරන්න · Enter තෝරන්න · Esc අවලංගු කරන්න')}</small>
+ <div className="variant-list">{active.filter(p=>p.barcode===form.barcode).map((p,i)=>
+  <button autoFocus={i===0} key={p.id} onClick={()=>add(p)}><span>{si?p.si:p.name}<small>{p.qty} {p.unit} in stock</small></span><strong>{rs(p.price)}{p.unit!=='Each'?' / '+p.unit:''}</strong></button>)}</div>
 </>:modal==='Printer'?<>
  <div className="printer-card"><Printer/><div><b>Thermal receipt printer</b><p>System printer or direct USB</p></div></div>
  {desktop?<div className="windows-print">

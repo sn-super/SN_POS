@@ -27,3 +27,4 @@
 .cart .items section .line-off.applied{border:1px solid #d2eabb;background:#edfadd;color:#25581d}
 .item-off{display:grid;gap:12px}.item-off>.row>button{flex:1;border-radius:12px}
 .item-off .amount{font-size:24px;text-align:right}
+.variant-list button:focus{background:#e3f9c4;border-color:#73a338;outline:2px solid #608f24;outline-offset:1px;scroll-margin-block:5px}
