@@ -48,7 +48,7 @@ assert.equal((await call('state')).me.id,'Admin')
 Date.now=real
 Object.defineProperty(globalThis,'localStorage',{value:{},configurable:true})
 await prepare(credentials,before)
-await call('product',{name:'Tea',si:'තේ',barcode:'007',price:15,cost:10,mrp:20,category:'Test',unit:'Each',qty:20,min:2})
+await call('product',{name:'Tea',si:'තේ',barcode:'007',disabled:false,price:15,cost:10,mrp:20,category:'Test',unit:'Each',qty:20,min:2})
 const after=await call('state')
 assert.equal(after.products.length,1)
 await updateCatalog(after)
