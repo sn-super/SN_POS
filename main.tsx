@@ -1,7 +1,7 @@
 import {Products,ProductEditor} from './Products'
 import {readProducts,billName} from './product-csv.js'
 import {prepare,updateCatalog,forgetKey,unlock,pending,enqueue,acknowledge,display} from './offline'
-import {choosePrinter,printUsb} from './printer'
+import {choosePrinter,printUsb,windowsPrinter} from './printer'
 /// <reference types="vite/client" />
 import React,{useState as state,useEffect as effect,useRef} from 'react'
 import {createRoot} from 'react-dom/client'
@@ -12,6 +12,7 @@ import '@fontsource/noto-sans-sinhala/400.css'
 import '@fontsource/noto-sans-sinhala/700.css'
 import './style.css'
 import './workspace.css'
+import './settings.css'
 const desktop=(window as any).snDesktop
 try{localStorage.removeItem('sn.publicWallpaper')}catch{}
 let promptInstall:any=null
@@ -443,6 +444,8 @@ const [printerName,selectPrinter]=state(localStorage.receiptPrinter||'')
 const readPrinters=()=>desktop.printers().then(setPrinterList).catch(e=>notice(e.message))
 effect(()=>{if(desktop&&modal==='Printer')void readPrinters()},[modal])
 const [failedPrint,setFailedPrint]=state<any>(null)
+const [driver,setDriver]=state(localStorage.snRoute==='windows'||(!localStorage.snRoute&&windows&&!localStorage.usbPrinter))
+const [paper,setPaper]=state(localStorage.paperDots||'576')
 const [usbStatus,setUsbStatus]=state('')
 const [connecting,setConnecting]=state(false)
 const [printJob,queuePrint]=state<any>(null)
@@ -462,7 +465,7 @@ effect(()=>{
    await Promise.all(Array.from(document.querySelectorAll<HTMLImageElement>('.print-job img')).map(i=>i.decode().catch(()=>{})))
    if(stopped)return
    if(desktop)await desktop.print(localStorage.receiptPrinter||'')
-   else await printUsb(document.querySelector('.print-job .receipt')!)
+   else await printUsb(document.querySelector('.print-job .receipt')!,driver)
    setFailedPrint(previous=>previous?.sale.data.invoice===printJob.sale.data.invoice?null:previous)
    notice('Receipt sent · '+printJob.sale.data.invoice)
   }catch(e){
@@ -472,6 +475,7 @@ effect(()=>{
  const id=requestAnimationFrame(()=>void printNow())
  return()=>{stopped=true;cancelAnimationFrame(id)}
 },[printJob])
+const testSlip=()=>directPrint({time:Date.now(),name:me.name,data:{invoice:'TEST-001',store:d.settings,customer:'PRINT TEST · NO SALE',method:'Cash',items:[{id:'test',name:'Xprinter test',count:1,unit:'Each',price:0,sum:0}],total:0,received:0,cash:0}},false)
 const reprint=()=>{const e=history.findLast(e=>e.type==='sale');if(e)directPrint(e)}
 effect(()=>{
 function keys(e){
@@ -573,8 +577,49 @@ return <div className="app"><nav><ShoppingBasket color="#c4f479"/>{nav.map(([nam
 {table(['Pending event','Type'],d.queue.map(r=>[r.id,history.find(e=>e.id===r.id)?.type]))}</>}
 {page===12&&table(['Date','Register','Actor','Action','Record','Approval'],[...history].reverse().map(e=>[date(e.time),e.register,e.name,e.type,e.data.invoice||e.data.name||e.id,e.data.approved]))}
 {page===14&&admin&&<Stocktake key={d.countDraft?.id||'new'} {...{d,table,exportCSV,send,busy,notice}}/>}
-{page===13&&<><h3>{d.settings.name}</h3><p>{d.settings.address} · {d.settings.phone}</p><button onClick={()=>show('Settings',d.settings)}>Edit store & receipt</button><button onClick={()=>show('Printer')}><Printer/>Printer settings & test print</button>
-<h3>Offline checkout</h3><InstallApp/>{desktop?<p>Windows · Local SQLite. Offline invoices sync automatically. Set staff PINs on this PC. Back up the register before changing computers.</p>:<p>Sign in online once on a trusted device. The last successful sign-in opens offline checkout. Lock manually when leaving the register. Reconnect and sign in with the same account to sync. Keep browser data until every pending sale has cleared.</p>}</>}
+ {page===13&&<div className="sn-settings">
+ <section className="sn-top">
+  <div className="sn-mark"><ShoppingBasket/></div>
+  <div><small>STORE PROFILE · {d.reg}</small><h2>{d.settings.name}</h2><p>{[d.settings.address,d.settings.phone].filter(Boolean).join(' · ')}</p></div>
+  <button onClick={()=>show('Settings',d.settings)}>Edit store & receipt <ArrowRight/></button>
+ </section>
+ <section className="sn-tile">
+  <h3><Printer/>Receipt printer</h3>
+  <strong>{desktop?printerName||'Windows default':driver?'Xprinter XP-80':localStorage.usbPrinterName||'USB printer'}</strong>
+  <p>{desktop?'Windows driver':(driver?'Windows helper':'Direct USB')+' · '+(paper==='384'?'58':'80')+' mm'} · No print preview</p>
+  <div><button className="green" onClick={()=>show('Printer')}>Printer settings</button><button onClick={testSlip}>Print test slip</button></div>
+ </section>
+ <section className="sn-tile">
+  <h3><ReceiptText/>Bill details</h3>
+  <strong>{d.settings.logo?'Custom logo':'Shop icon'} · Rs. · CODE128</strong>
+  <p>{receiptFooter(d.settings.footer)}</p>
+  <div><button onClick={()=>show('Settings',d.settings)}>Logo & footer</button><button disabled={!saleList.length} onClick={reprint}>Reprint last bill</button></div>
+ </section>
+ <section className="sn-tile">
+  <h3><Cloud/>Offline & sync</h3>
+  <strong>{d.sync} · {d.localCount||0} local sales waiting</strong>
+  <p>Sign in online once to save the catalog. Keep device data until all sales sync.</p>
+  <div><button onClick={()=>path(11)}>Devices & backups</button>{d.hosted&&<button onClick={()=>networkMode(!paused)}>{paused?'Go online':'Work offline'}</button>}</div>
+ </section>
+ <section className="sn-tile">
+  <h3><ShieldCheck/>Access & security</h3>
+  <strong>{me.name} · Manual lock</strong>
+  <p>Manage cashier PINs and access. Lock the register when leaving the counter.</p>
+  <div><button onClick={()=>path(10)}>Manage staff</button><button onClick={()=>path(12)}>Audit log</button><button onClick={lock}>Lock now</button></div>
+ </section>
+ <section className="sn-tile">
+  <h3><Languages/>Language & device</h3>
+  <strong>{si?'සිංහල':'English'} · Asia/Colombo</strong>
+  <InstallApp/>
+  <div><button onClick={toggle}>{si?'Use English':'සිංහල භාවිත කරන්න'}</button></div>
+ </section>
+ <section className="sn-tile">
+  <h3><Package/>Catalog & stock</h3>
+  <strong>{products.filter(p=>!p.disabled).length} active products</strong>
+  <p>Update bill names, pricing, minimum stock and inventory counts.</p>
+  <div><button onClick={()=>path(6)}>Products</button><button onClick={()=>path(14)}>Stock count</button><button onClick={()=>path(7)}>Suppliers</button></div>
+ </section>
+ </div>}
 </div>}</div>
 {printJob&&<div className="print-job"><Receipt {...printJob}/></div>}
 {modal&&!printJob&&<div className={modal==='Product'?'shade pd-shade':'shade'}><div className="dialog" role="dialog" ><div className="spread"><h2>{modal==='Product'?(form.id?t('Edit product','භාණ්ඩය සංස්කරණය') : t('New product','නව භාණ්ඩයක්')):label(modal)}</h2><button aria-label="Close" onClick={()=>open(null)}><X/></button></div>
@@ -590,20 +635,34 @@ return <div className="app"><nav><ShoppingBasket color="#c4f479"/>{nav.map(([nam
   </select></label>
   <button onClick={readPrinters}>Refresh printers</button>
  </div>:<>
-   <b>Direct USB · ESC/POS</b>
-   <p>{windows?'Choose the Xprinter if it is available to Chrome over USB. If the Windows driver controls the printer, use the Windows POS for direct driver printing.':'Connect your Xprinter with a USB OTG cable. In Chrome, select the printer and allow USB access.'}</p>
-   <p>Print sends the receipt straight to the paired printer. No browser preview.</p>
-   <select aria-label="Paper width" defaultValue={localStorage.paperDots||'576'} onChange={e=>localStorage.paperDots=e.target.value}><option value="576">80 mm · 576 dots</option><option value="384">58 mm · 384 dots</option></select>
+   <label>Connection<select value={driver?'windows':'usb'} onChange={e=>{localStorage.snRoute=e.target.value;setDriver(e.target.value==='windows');setUsbStatus('')}}>
+    <option value="usb">USB · Android OTG / WebUSB</option>
+    {windows&&<option value="windows">Windows default · Xprinter XP-80</option>}
+   </select></label>
+   <div className="sn-grid">
+    <label>Paper width<select value={paper} onChange={e=>{localStorage.paperDots=e.target.value;setPaper(e.target.value)}}><option value="576">80 mm · 576 dots</option><option value="384">58 mm · 384 dots</option></select></label>
+    <label>Feed after bill<select defaultValue={localStorage.snFeed||5} onChange={e=>localStorage.snFeed=e.target.value}>{[2,3,4,5,6,7,8].map(n=><option key={n} value={n}>{n} lines</option>)}</select></label>
+   </div>
+   <label className="row"><input type="checkbox" defaultChecked={localStorage.snCut!=='off'} onChange={e=>localStorage.snCut=e.target.checked?'on':'off'}/>Cut paper after printing</label>
+   {driver?<div className="sn-help">
+    <b>Windows direct printing</b>
+    <p>Set XP-80 as your Windows default. Download and open the helper on this PC. Keep it running during your shift.</p>
+    <a href="/SN-Xprinter.exe" download>Download Windows helper</a>
+    <p>Allow local network access when prompted. Each print goes straight to the Windows queue.</p>
+    <button disabled={connecting} onClick={async()=>{setConnecting(true);try{setUsbStatus('Windows queue · '+await windowsPrinter())}catch(e){setUsbStatus(e.message)}finally{setConnecting(false)}}}>Check connection</button>
+   </div>:<>
+   <p>Pair once in Chrome. Use a USB OTG cable on Android. If Windows controls the printer, choose Windows default above.</p>
    <button disabled={connecting} onClick={async()=>{
     setConnecting(true);setUsbStatus('')
     try{setUsbStatus('USB connection verified · '+await choosePrinter())}
     catch(e){setUsbStatus(e.name==='NotFoundError'?'No printer selected. Check power, USB access and the cable.':e.message)}
     finally{setConnecting(false)}
    }}>{connecting?'Checking USB…':'Connect USB printer'}</button>
+   </>}
    {usbStatus&&<p role="status">{usbStatus}</p>}
-  {!usbStatus&&localStorage.usbPrinter&&<p>Saved printer · {localStorage.usbPrinterName||'USB printer'}</p>}
+  {!driver&&!usbStatus&&localStorage.usbPrinter&&<p>Saved printer · {localStorage.usbPrinterName||'USB printer'}</p>}
  </>}
- <button className="primary" disabled={connecting} onClick={()=>directPrint({time:Date.now(),name:me.name,data:{invoice:'TEST-001',store:d.settings,customer:'PRINT TEST · NO SALE',method:'Cash',items:[{id:'test',name:'Xprinter test',count:1,unit:'Each',price:0,sum:0}],total:0,received:0,cash:0}},false)}><Printer/>Print test slip</button>
+ <button className="primary" disabled={connecting} onClick={testSlip}><Printer/>Print test slip</button>
  <button onClick={reprint} disabled={!saleList.length}>Reprint last sale</button>
 </>:
 modal==='Receipt'?<><Receipt {...form}/><button className="primary" onClick={()=>directPrint(form.sale,form.copy??false)}><Printer/>{t('Print receipt','බිල්පත මුද්‍රණය කරන්න')}</button><button onClick={()=>path(0)}>{t('Back to sale','විකිණීමට ආපසු')}</button></>:modal==='Customer'?<><button onClick={()=>{saveDraft({customer:'',customerId:''});open(null)}}>Walk-in customer</button>{d.customers.map((c,i)=><button key={i} onClick={()=>{saveDraft({customer:c.name,customerId:c.id});open(null)}}>{c.name} · {c.phone}</button>)}<button onClick={()=>person('Customer details')}>New customer</button></>:modal==='Shortcuts'?table(['Key','Action'],[['F2','Search'],['F3','Customer'],['F4 / F5','Quantity / weight'],['F6','Lock'],['F7 / F8','Hold / retrieve'],['F9 / F10','Payment / print'],['F11 / F12','Fullscreen / POS'],['Ctrl + P','Last receipt'],['+ / − / Delete','Edit selected line'],['Esc','Back']]):

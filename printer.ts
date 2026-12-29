@@ -43,19 +43,39 @@ export function raster(image:ImageData){
  }
  return result
 }
-export async function printUsb(receipt:HTMLElement){
+export async function windowsPrinter(data?:Uint8Array<ArrayBuffer>){
+ let res
+ try{
+  res=await fetch('http://127.0.0.1:18781/'+(data?'print':'status'),{method:'POST',credentials:'omit',redirect:'error',
+   headers:{'X-SN-POS':'1','Content-Type':'application/octet-stream'},body:data,signal:AbortSignal.timeout(data?15000:5000)})
+ }catch{throw Error('Open SN-Xprinter.exe on this PC and allow local network access for this POS.')}
+ const name=await res.text()
+ if(!res.ok)throw Error(name||'Check the Windows print queue.')
+ return name
+}
+export async function printUsb(receipt:HTMLElement,windowsDriver=false){
+ let device
+ if(!windowsDriver){
  const usb=(navigator as any).usb
  if(!usb)throw Error('Direct printing needs Chrome with USB support.')
  if(!localStorage.usbPrinter)throw Error('Select Connect USB printer in Printer settings.')
  const matches=(await usb.getDevices()).filter(d=>identity(d)===localStorage.usbPrinter)
  if(!matches.length)throw Error('Reconnect the Xprinter in Printer settings.')
  if(matches.length>1)throw Error('Disconnect the duplicate USB printer before printing.')
- const device=matches[0]
+ device=matches[0]
+ }
  const width=Number(localStorage.paperDots)===384?384:576
  const canvas=await html2canvas(receipt,{scale:width/receipt.getBoundingClientRect().width,backgroundColor:'#fff',logging:false,
   onclone:doc=>{const box=doc.querySelector<HTMLElement>('.print-job');if(box)Object.assign(box.style,{position:'absolute',left:'0',top:'0',width:'80mm'})}})
  const ctx=canvas.getContext('2d')
  if(!ctx||!canvas.height||!canvas.width)throw Error('Receipt could not be rendered.')
+ const feed=Number(localStorage.snFeed)||5,cut=localStorage.snCut!=='off'
+ if(windowsDriver){
+  const pixels=raster(ctx.getImageData(0,0,width,canvas.height))
+  pixels.set([width/8,feed,Number(cut)],5)
+  await windowsPrinter(pixels.subarray(5))
+  return
+ }
  try{
   const ep=await openPrinter(device)
   async function send(data:Uint8Array){
@@ -66,7 +86,7 @@ export async function printUsb(receipt:HTMLElement){
   for(let y=0;y<canvas.height;y+=64){
    await send(raster(ctx.getImageData(0,y,width,Math.min(64,canvas.height-y))))
   }
-  await send(new Uint8Array([27,100,5,29,86,66,0]))
+  await send(new Uint8Array([27,100,feed,...(cut?[29,86,66,0]:[])]))
  }finally{await device.close().catch(()=>{})}
 }
 
