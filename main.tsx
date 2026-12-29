@@ -253,11 +253,16 @@ function Receipt({sale,copy=false}){
   <div className="bill-row stamp"><span>{printedDate}</span><b>අංකය {d.invoice}</b></div>
   {d.offlineRef&&<div>{d.offlineRef}</div>}<div className="customer">පාරිභෝගිකයා: {d.customer||'—'}</div>
   <div className="prices headings"><b>සාමාන්‍ය<br/>මිල</b><b>අපේ මිල</b><b>මුදල</b></div>
-  {d.items.map(p=><section key={p.id}>
+  {d.items.map(p=>{
+   const ourPrice=p.originalPrice??p.price
+   const gross=p.unitDiscount>0?round(ourPrice*p.count):p.sum
+   const special=round(gross-p.sum)
+   return <section key={p.id}>
     <b lang="si">{billName(p.name||p.si||"",p.si&&p.si!==p.name?p.si:"")} · {p.unit==='Each'?p.count:p.count.toFixed(3)+' '+p.unit}</b>
-    <div className="prices"><span>{p.mrp>p.price?fmt(p.mrp):'—'}</span><span>{fmt(p.price)}</span><span>{fmt(p.sum)}</span></div>
-    {p.unitDiscount>0&&<div className="bill-row">භාණ්ඩ වට්ටම<span>−{fmt(round(round(p.originalPrice*p.count)-p.sum))}</span></div>}
-  </section>)}
+    <div className="prices"><span>{p.mrp>ourPrice?fmt(p.mrp):'—'}</span><span>{fmt(ourPrice)}</span><span>{fmt(gross)}</span></div>
+    {special>0&&<div className="bill-row">Special Discount<span>−{fmt(special)}</span></div>}
+   </section>
+  })}
   <div className="summary">
     {d.discount>0&&<><div className="bill-row">උප එකතුව<span>{fmt(d.subtotal)}</span></div><div className="bill-row">වට්ටම<span>−{fmt(d.discount)}</span></div></>}
     <div className="bill-row grand"><b>එකතුව</b><b>Rs. {fmt(d.total)}</b></div>
