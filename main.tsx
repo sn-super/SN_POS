@@ -276,6 +276,19 @@ function receiptFooter(footer=''){
  return tail?thanks+'\n\n'+tail:thanks
 }
 const paymentMethods=['Cash','Credit','QR','Card','Bank Transfer']
+async function sizeReceiptRoll(job:HTMLElement){
+ const slip=job.querySelector<HTMLElement>('.receipt')!
+ const width=job.dataset.narrow==='true'?58:80
+ job.style.width=width+'mm'
+ // Apply the chosen roll layout before measuring wrapped lines and Sinhala text.
+ slip.getBoundingClientRect()
+ await document.fonts.ready
+ const height=Math.ceil(slip.getBoundingClientRect().height*25.4/96)+9
+ const page=document.createElement('style')
+ page.textContent='@media print { @page { size: '+width+'mm '+height+'mm !important; margin: 0 } }'
+ // The temporary page size goes away with this print job.
+ job.appendChild(page)
+}
 function Receipt({sale,copy=false}){
  const d=sale.data,s=d.store,ref=useRef(null)
  const stamp=new Date(d.offlineTime||sale.time)
@@ -564,6 +577,8 @@ effect(()=>{
    await document.fonts.ready
    await Promise.all(Array.from(document.querySelectorAll<HTMLImageElement>('.print-job img')).map(i=>i.decode().catch(()=>{})))
    if(stopped)return
+   if(!desktop&&systemPrint)await sizeReceiptRoll(document.querySelector<HTMLElement>('.print-job')!)
+   if(stopped)return
    if(desktop)await desktop.print(localStorage.receiptPrinter||'')
    else if(systemPrint)window.print()
    else await printUsb(document.querySelector('.print-job .receipt')!)
@@ -788,6 +803,7 @@ return <div className="app"><nav><ShoppingBasket color="#c4f479"/>{nav.map(([nam
    {systemPrint?<div className="sn-help">
     <b>Print from your browser</b>
     <p>Choose Print test slip, then select your receipt printer and the matching roll size in the print dialog. Set margins to None and turn off headers and footers.</p>
+    <p>For long bills, select continuous receipt paper in Windows Printing Preferences. If the driver offers cutter settings, choose Cut at end of document and disable Cut after each page.</p>
    </div>:<>
    <label className="row"><input type="checkbox" defaultChecked={localStorage.snCut!=='off'} onChange={e=>localStorage.snCut=e.target.checked?'on':'off'}/>Cut paper after printing</label>
    <p>Pair once in Chrome. Use a USB OTG cable on Android. For a printer installed in Windows, choose System printer above.</p>
