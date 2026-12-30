@@ -63,37 +63,36 @@ center{border-style:dashed;padding:38px 15px;color:#686d67;font-size:13px}center
 .dialog{background:white;border-radius:24px;width:min(490px,95vw);max-height:95dvh;overflow:auto;padding:23px;gap:12px}
 .dialog>*{flex:none}.dialog .spread button{padding:9px}.editor label{display:grid;gap:5px;text-transform:capitalize}.editor input[type=checkbox]{justify-self:start;width:22px;height:22px}
 .amount{font-size:24px;text-align:center;font-weight:bold}
-.receipt{font:9px/1.23 Arial,'Noto Sans Sinhala',sans-serif;font-variant-numeric:tabular-nums;color:#000;background:#fff;width:70mm;max-width:100%;text-align:center;margin:auto;overflow-wrap:anywhere}
-.receipt .shop-mark{display:grid;place-items:center;min-height:0}
-.receipt .shop-mark svg{width:27px;height:27px}
-.receipt img{max-width:19mm;max-height:9mm}
-.receipt h2{font:900 13px/1.2 Arial,sans-serif;text-transform:uppercase;letter-spacing:.04em;margin:1px 0;-webkit-text-stroke:.3px}
-.receipt .bill-row{display:flex;justify-content:space-between;gap:3px;text-align:left;padding:1px 0}
+.receipt{font:11px/1.32 Arial,'Noto Sans Sinhala',sans-serif;font-variant-numeric:tabular-nums;color:#000;background:#fff;width:70mm;max-width:100%;text-align:center;margin:auto;overflow-wrap:anywhere}
+.receipt .shop-mark{display:grid;place-items:center;min-height:45px}
+.receipt img{max-width:28mm;max-height:18mm}
+.receipt h2{font:900 17px/1.25 Arial,sans-serif;text-transform:uppercase;letter-spacing:.04em;margin:3px 0;-webkit-text-stroke:.55px}
+.receipt .bill-row{display:flex;justify-content:space-between;gap:6px;text-align:left;padding:2px 0}
 .receipt .bill-row>:last-child{text-align:right}
-.receipt .stamp{border-block:1px solid;margin-top:3px;padding:2px 0;align-items:center}
+.receipt .stamp{border-block:1px solid;margin-top:10px;padding:4px 0;align-items:center}
 .receipt .stamp span{white-space:nowrap}
-.receipt .customer,.receipt .cashier{text-align:left;padding:2px 0}
+.receipt .customer,.receipt .cashier{text-align:left;padding:4px 0}
 .receipt .prices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));text-align:left;align-items:center;line-height:1.25}
 .receipt .prices>:nth-child(2){text-align:right;padding-right:14px}
 .receipt .prices>:last-child{text-align:right}
 .receipt .headings>:nth-child(2){text-align:center;padding:0}
-.receipt .headings{padding:2px 0;border-block:1px dashed}
-.receipt section{text-align:left;padding-top:2px}
-.receipt section .prices{margin-top:0}
-.receipt .summary{margin-top:3px;border-top:1px solid;padding-bottom:2px}
-.receipt .grand{font-size:11px;border-bottom:1px solid;padding:2px 0;margin-bottom:2px}
+.receipt .headings{padding:4px 0;border-block:1px dashed}
+.receipt section{text-align:left;padding-top:4px}
+.receipt section .prices{margin-top:3px}
+.receipt .summary{margin-top:6px;border-top:1px solid;padding-bottom:4px}
+.receipt .grand{font-size:14px;border-bottom:1px solid;padding:5px 0;margin-bottom:8px}
 .receipt .bars + div,.receipt h3{font-weight:400;-webkit-text-stroke:0}
-.receipt h3{font-size:12px;line-height:1.25;letter-spacing:0;border-block:1px solid;padding:3px 0;margin:0 0 2px}
-.receipt h3 strong{display:block;font:900 15px/1.2 Arial,sans-serif;letter-spacing:.02em;-webkit-text-stroke:.35px}
+.receipt h3{font-size:19px;line-height:1.32;letter-spacing:0;border-block:2px solid;padding:7px 0;margin:0 0 7px}
+.receipt h3 strong{display:block;font:900 24px/1.25 Arial,sans-serif;letter-spacing:.02em;-webkit-text-stroke:.8px}
 .receipt .bill-end{border-top:1px dashed}
-.receipt svg.bars{display:block;margin:1px auto;height:36px;width:auto;max-width:62mm;shape-rendering:crispEdges}
-.receipt .bill-footer{white-space:pre-line;margin-top:2px}
+.receipt svg.bars{display:block;margin:1px auto;height:42px;width:auto;max-width:62mm;shape-rendering:crispEdges}
+.receipt .bill-footer{white-space:pre-line;margin-top:5px}
 .receipt section,.receipt .summary,.receipt .bill-end{break-inside:avoid}
 .receipt .headings{break-after:avoid}
 @media(max-width:1050px){.workspace{padding:12px}.sale{gap:12px}.cards{grid-template-columns:repeat(auto-fill,minmax(175px,1fr))}nav{width:55px}.status{font-size:12px}}
 @media(max-width:800px){.sale{grid-template-columns:1fr 300px}.catalog>.row:first-child{display:grid;grid-template-columns:1fr auto}.search:first-child{grid-column:span 2}.catalog>.row:first-child button:last-child,header .status{display:none}.cart h3{font-size:16px}.workspace{font-size:13px}}
 @media(max-width:680px){.app{flex-direction:column;padding:0}nav{flex-direction:row;width:100%;height:55px;padding:5px;overflow:auto}nav button{flex:none}nav>svg{margin:0 10px}.workspace{border-radius:14px}.sale{display:flex;flex-direction:column;overflow:auto}.catalog,.cart{min-height:65vh;flex:none;height:65vh}.catalog{gap:6px}.cards{grid-template-columns:1fr 1fr}.product{font-size:12px}.image{height:95px}header h2{font-size:18px}header button{padding:6px}.panel{overflow:visible}}
-@media print{@page{margin:0;size:auto}body,:root{background:white}.app,.shade,.dialog,#root{display:block;position:static;background:white;padding:0;margin:0;width:100%;max-width:80mm;height:auto;max-height:none;overflow:visible}.workspace,nav,.dialog>:not(.receipt),.toast{display:none}.receipt{margin:1.5mm auto 2mm}.receipt section,.receipt h3{break-inside:avoid}}
+@media print{@page{margin:0;size:auto}body,:root{background:white}.app,.shade,.dialog,#root{display:block;position:static;background:white;padding:0;margin:0;width:100%;max-width:80mm;height:auto;max-height:none;overflow:visible}.workspace,nav,.dialog>:not(.receipt),.toast{display:none}.receipt{margin:3mm auto}.receipt section,.receipt h3{break-inside:avoid}}
 .cards{grid-auto-rows:max-content}
 .product{min-height:max-content}
 .product>*{flex-shrink:0}
@@ -150,7 +149,7 @@ nav button.on{background:var(--lime);color:#151515}
 @media print {
  .app:has(>.print-job)>:not(.print-job){display:none!important}
  .print-job[data-narrow="true"]{max-width:58mm}
- .print-job[data-narrow="true"] .receipt{width:48mm;font-size:8.5px}
+ .print-job[data-narrow="true"] .receipt{width:48mm;font-size:9px}
  .print-job[data-narrow="true"] .stamp{flex-wrap:wrap}
  .print-job[data-narrow="true"] .prices>:nth-child(2){padding-right:4px}
  .print-job[data-narrow="true"] svg.bars{max-width:100%}
