@@ -3,7 +3,7 @@ import {ArrowUpRight,ShoppingBag,Users,Wallet,Package,Clock,Keyboard,Search,X,Ar
 import {personMatch} from './search'
 const money=n=>'Rs. '+Number(n).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})
 const short=n=>Math.abs(n)>=1000?+(n/1000).toFixed(1)+'k':String(+n.toFixed(2))
-const colors=['#327c68','#f77c50','#efb453','#7b83ca','#62aac9']
+const colors=['#131313','#b8ef76','#ffe4a3','#a6dfda','#afa4e4']
 const methods=['Cash','Credit','QR','Card','Bank Transfer']
 const sign=e=>e.type==='refund'?-1:1
 const total=(list,f)=>list.reduce((n,e)=>n+sign(e)*f(e.data),0)
@@ -33,7 +33,16 @@ export function Dash({d,day,path,opened,show,si,report}){
  const parts=methods.map((method,i)=>({method,color:colors[i],amount:total(sales,v=>i===0?v.cash||0:i===1?v.credit||0:v.method===method?v.total:0)}))
  const paid=parts.reduce((n,p)=>n+p.amount,0)
  let angle=0
- const stops=parts.filter(p=>p.amount>0).map(p=>{const start=angle;angle+=360*p.amount/paid;return p.color+' '+start+'deg '+angle+'deg'}).join(',')
+ const stops=parts.filter(p=>p.amount>0).map(p=>{const start=angle;angle+=180*p.amount/paid;return p.color+' '+start+'deg '+angle+'deg'}).join(',')
+ const peak=bars.reduce((high,b,i)=>b.income>bars[high].income?i:high,0)
+ const active=focus>=0?focus:peak
+ const points=bars.map((b,i)=>[(i+.5)*100/days,100-100*Math.abs(b.income)/ceiling])
+ const curve=(from,to)=>points.slice(from,to+1).map(([x,y],j)=>{
+  if(!j)return 'M'+x+' '+y
+  const [px,py]=points[from+j-1],mid=(px+x)/2
+  return 'C'+mid+' '+py+' '+mid+' '+y+' '+x+' '+y
+ }).join(' ')
+ const hour=Number(new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Colombo',hour:'2-digit',hourCycle:'h23'}).format(new Date()))
  const items=new Map<string,any>()
  for(const e of bills)for(const p of e.data.items){
   const k=p.manual?'manual:'+p.name:p.id
@@ -43,15 +52,22 @@ export function Dash({d,day,path,opened,show,si,report}){
  const best=Array.from(items.values()).filter(x=>x.amount>0).sort((a,b)=>b.amount-a.amount).slice(0,5)
  const metrics:any[]=[[ShoppingBag,'Invoices',sales.length,2],[Users,'Customers',new Set(sales.map(e=>e.data.customerId).filter(Boolean)).size,3],[Wallet,'Credit issued',money(total(bills,v=>v.credit||0)),3],[Package,'Low stock now',d.products.filter(p=>!p.disabled&&p.qty<=p.min).length,6]]
  return <div className="dash">
- <div className="ds-toolbar"><div><h3>{d.settings.name}</h3><small>{d.reg} · {new Date().toLocaleDateString('en-GB',{timeZone:'Asia/Colombo',day:'numeric',month:'long',year:'numeric'})}</small></div>
+ <div className="ds-toolbar"><div><h3>Hello, {d.me.name} <span aria-hidden="true">👋</span></h3><small>Good {hour<12?'morning':hour<18?'afternoon':'evening'} · {d.settings.name} · {d.reg} · {new Date().toLocaleDateString('en-GB',{timeZone:'Asia/Colombo',day:'numeric',month:'long',year:'numeric'})}</small></div>
  <select aria-label="Dashboard period" value={days} onChange={e=>{period(+e.target.value);point(-1)}}>{[7,14,30].map(n=><option key={n} value={n}>Last {n} days</option>)}</select>
  <button className="primary" onClick={()=>opened?path(0):show('Open shift')}>{opened?<ShoppingBag/>:<Clock/>}{opened?'New sale':'Open shift'}</button></div>
  <div className="ds-grid">
  <section className="ds-box"><div className="spread"><div><small>Net sales</small><h2>{money(revenue)}</h2></div><button onClick={()=>report(dates[0],dates[days-1])}>Reports <ArrowUpRight/></button></div>
  <div className="ds-legend"><span>Sales</span><span>Expenses</span></div>
  <div className="graph">
+ {bars.some(b=>b.income!==0)&&<>
+ <svg className="ds-trend" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+ <path d={curve(0,active)} stroke="#151515" vectorEffect="non-scaling-stroke"/>
+ <path d={curve(active,days-1)} stroke="#b6b6bc" strokeDasharray="4 5" vectorEffect="non-scaling-stroke"/>
+ </svg>
+ <span className="ds-dot" style={{left:points[active][0]+'%',top:points[active][1]+'%'}}/>
+ </>}
  {[1,.75,.5,.25,0].map(n=><div className="axis" key={n} style={{top:(1-n)*100+'%'}}><small>{short(n*ceiling)}</small></div>)}
- {bars.map((b,i)=><button key={b.date} aria-label={b.date+' Sales '+money(b.income)+' Expenses '+money(b.expense)} onFocus={()=>point(i)} onMouseEnter={()=>point(i)} onMouseLeave={()=>point(-1)} onBlur={()=>point(-1)} onClick={()=>point(i)}>
+ {bars.map((b,i)=><button className={active===i?'highlight':''} key={b.date} aria-label={b.date+' Sales '+money(b.income)+' Expenses '+money(b.expense)} onFocus={()=>point(i)} onMouseEnter={()=>point(i)} onMouseLeave={()=>point(-1)} onBlur={()=>point(-1)} onClick={()=>point(i)}>
  <i style={{height:100*Math.abs(b.income)/ceiling+'%',background:b.income<0?'#cd3544':''}}/><i style={{height:100*b.expense/ceiling+'%'}}/>
  {(i%Math.ceil(days/7)===0)&&<small>{b.date.slice(-2)} {new Date(b.date).toLocaleString('en',{month:'short',timeZone:'UTC'})}</small>}
  </button>)}
@@ -59,9 +75,9 @@ export function Dash({d,day,path,opened,show,si,report}){
  </div>
  <div className="ds-foot">{focus>=0&&bars[focus]?bars[focus].date+' · Sales '+money(bars[focus].income)+' · Expenses '+money(bars[focus].expense):'Expenses '+money(bars.reduce((n,b)=>n+b.expense,0))+' · '+sales.length+' invoices'}</div></section>
  <section className="ds-box"><div className="spread"><h3>Payment mix</h3><button onClick={()=>report(dates[0],dates[days-1])} aria-label="Payment report"><ArrowUpRight/></button></div>
- <div className="ring" style={{background:stops?'conic-gradient('+stops+')':'#edf0f5'}}><div><b>{sales.length}</b><small>Invoices</small></div></div>
+ <div className="ring" style={{background:stops?'conic-gradient(from 270deg at 50% 100%,'+stops+',transparent 180deg)':'#f1f1f2'}}><div><b>{sales.length}</b><small>Invoices</small></div></div>
  {parts.map(p=><div className="ds-method" key={p.method}><i style={{background:p.color}}/>{p.method}<small>{paid?+(p.amount*100/paid).toFixed(1):0}%</small><b>{money(p.amount)}</b></div>)}</section>
- <section className="ds-box"><h3>Order overview</h3><div className="ds-metrics">{metrics.map(([Icon,title,value,i],j)=><button key={title} onClick={()=>path(i)}><span style={{background:colors[j]}}><Icon/></span><ArrowUpRight/><small>{title}</small><strong>{value}</strong></button>)}</div></section>
+ <section className="ds-box"><h3>Order overview</h3><div className="ds-metrics">{metrics.map(([Icon,title,value,i],j)=><button key={title} onClick={()=>path(i)}><span style={{background:[colors[1],colors[2],colors[3],'#eeeeef'][j]}}><Icon/></span><ArrowUpRight/><small>{title}</small><strong>{value}</strong></button>)}</div></section>
  <section className="ds-box"><div className="spread"><h3>Top selling products</h3><button onClick={()=>report(dates[0],dates[days-1])} aria-label="Sales report"><ArrowUpRight/></button></div>
  {best.map((p,i)=>{const image=d.products.find(x=>x.id===p.id)?.image;return <div className="ds-best" key={p.id}>{image?<img src={image} alt=""/>:<span>{i+1}</span>}<div><b>{p.name}</b><small>{+p.count.toFixed(3)} {p.unit}</small></div><b>{money(p.amount)}</b></div>})}
  {!best.length&&<div className="blank"><Package/>Product rankings appear after checkout.</div>}</section>
