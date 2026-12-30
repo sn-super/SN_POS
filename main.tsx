@@ -308,7 +308,7 @@ function Receipt({sale,copy=false}){
   <div className="summary">
     {d.discount>0&&<><div className="bill-row">උප එකතුව<span>{fmt(d.subtotal)}</span></div><div className="bill-row">වට්ටම<span>−{fmt(d.discount)}</span></div></>}
     <div className="bill-row grand"><b>එකතුව</b><b>Rs. {fmt(d.total)}</b></div>
-    {d.savings>0&&<h3>ඔබට ලැබුණු ලාභය<strong>Rs. {fmt(d.savings)}</strong></h3>}
+    {d.savings>150&&<h3>ඔබට ලැබුණු ලාභය<strong>Rs. {fmt(d.savings)}</strong></h3>}
     {d.method==='Credit'?<>
       <div className="bill-row">ගෙවූ මුදල<span>{rs(d.cash)}</span></div>
       <div className="bill-row"><b>ණය ශේෂය</b><b>{rs(d.credit)}</b></div>
