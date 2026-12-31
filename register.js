@@ -331,13 +331,35 @@ if(!admin&&(a==='refund'||a==='sale'&&(b.discount||b.lines?.some(l=>l.unitDiscou
 }
 let result
 try{result=db.transaction(()=>{
-const write=(type,data,id)=>record(type,data,u,id)
+const queued=hosted&&['open','close','deposit','withdraw','customer'].includes(a)&&b.request!==undefined
+if(queued){
+ check(typeof b.request==='string'&&/^[a-f0-9-]{36}$/.test(b.request)&&Number.isSafeInteger(b.offlineTime)&&b.offlineTime>0)
+ if(a==='deposit'||a==='withdraw')check(admin)
+ const prior=db.prepare('select payload from events where id=?').get(b.request)
+ if(prior){
+  const e=JSON.parse(prior.payload)
+  check(own(e)&&local(e)&&e.type===a)
+  return e
+ }
+ if(a!=='customer'){
+  const last=history.findLast(e=>own(e)&&local(e)&&['open','close'].includes(e.type))
+  check((last?.id??null)===b.shiftId,'Shift changed on another device. Review pending entries.')
+ }
+}
+const write=(type,data,id)=>queued?record(type,{...data,offlineTime:b.offlineTime},u,b.request):record(type,data,u,id)
 const draft=()=>({lines:b.lines.map(l=>{const p=l.manual===true?manualItem(l):catalog.get(l.id);check(p)
  const unitDiscount=number(l.unitDiscount??0)
  check(unitDiscount===money(unitDiscount)&&(!unitDiscount||unitDiscount<p.price),'Check item discount')
  return {...(p.manual?p:{}),id:l.id,count:number(l.count,0.001),...(unitDiscount?{unitDiscount}:{})}}),customer:String(b.customer||''),customerId:b.customerId||'',discount:number(b.discount||0)})
 if(a==='draft'||a==='hold'){
 const v=draft()
+if(a==='draft'&&hosted){
+ const k='draftRow:'+u.id,old=get(k)
+ if(old)db.prepare('delete from events where id=?').run(old)
+ const e=write(a,v)
+ set(k,e.id)
+ return e
+}
 if(a==='draft')db.prepare("delete from events where json_extract(payload,'$.type')='draft' and json_extract(payload,'$.actor')=?").run(u.id)
 return write(a,v)
 }

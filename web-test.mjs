@@ -198,3 +198,56 @@ await sandbox.call('sale',{...payload,request:crypto.randomUUID()})
 assert.equal((await sandbox.call('state')).localCount,2)
 assert.equal(attempts,1)
 console.log('Verified checkout on lost connection and manual offline mode with network indicator online')
+
+// Exercise the complete hosted protocol with an isolated device and a new register.
+{
+ const isolated=new DatabaseSync(':memory:')
+ isolated.transaction=fn=>()=>{isolated.exec('begin');try{const r=fn();isolated.exec('commit');return r}catch(e){isolated.exec('rollback');throw e}}
+ handle=createRegister({...config,db:isolated,reg:'REG-02'})
+ token=(await call('login',credentials)).token
+ await call('product',{name:'Coffee',si:'කෝපි',barcode:'101',disabled:false,price:100,mrp:100,cost:50,category:'Test',unit:'Each',qty:20,min:1})
+ const initial=await call('state')
+ await prepare(credentials,initial)
+ forgetKey()
+ const cached=await unlock(credentials)
+ const view=async()=>storage.display(cached,await pending(cached),true)
+ const stage=async(type,b)=>storage.queueAction(await view(),type,{...b,request:crypto.randomUUID()})
+ const start=await stage('open',{amount:100})
+ await assert.rejects(stage('open',{amount:10}),/shift/)
+ await stage('deposit',{amount:30,reason:'Float'})
+ await stage('withdraw',{amount:5,reason:'Transport'})
+ const client=await stage('customer',{name:'Customer',phone:'077'})
+ const credit={method:'Credit',received:40,total:100,customerId:client.id,customer:'Customer',lines:[{id:cached.products[0].id,count:1}],shiftId:start.id}
+ await storage.saveLocalDraft(cached,credit)
+ assert.deepEqual(await storage.localDraft(cached),credit)
+ const bill=await stage('sale',credit)
+ assert.equal(await storage.localDraft(cached),undefined)
+ assert.equal(bill.data.credit,60)
+ assert.equal((await view()).products[0].qty,19)
+ const end=await stage('close',{amount:165})
+ assert.equal(end.data.expected,165)
+ await assert.rejects(stage('sale',credit),/shift/)
+ const queue=await pending(await unlock(credentials))
+ assert.deepEqual(queue.map(r=>r.event.type),['open','deposit','withdraw','customer','sale','close'])
+ for(const row of queue){
+  for(let n=0;n<2;n++){
+   const result=await call(row.event.type,row.payload)
+   assert.equal(result.id,row.event.id,result.error)
+  }
+ }
+ const synced=await call('state')
+ assert.equal(synced.customers.length,1)
+ assert.equal(synced.products[0].qty,19)
+ assert.equal(synced.history.find(e=>e.id===end.id).data.expected,165)
+ assert.equal(storage.display(synced,queue,false).products[0].qty,19)
+ assert.equal((await call('open',{...queue[0].payload,request:crypto.randomUUID()})).error.includes('Shift changed'),true)
+ await prepare(credentials,synced)
+ for(const row of queue)await acknowledge(synced,row.event.id)
+ assert.equal((await pending(synced)).length,0)
+ const restored=await unlock(credentials)
+ assert.equal(restored.history.find(e=>e.id===bill.id).data.credit,60)
+ assert.equal(restored.history.find(e=>e.id===bill.id).data.items[0].cost,undefined)
+ assert.equal(storage.latestShift(restored).type,'close')
+ isolated.close()
+ console.log('Verified offline shift, cash movements, draft recovery, new credit customer and idempotent replay')
+}

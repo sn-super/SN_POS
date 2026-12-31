@@ -90,10 +90,10 @@ export function ShiftPanel({d,shift,opened,admin,show,table,date}){
  const expected=(shift?.data.amount||0)+total(bills,v=>v.cash)+cash('deposit')-cash('withdraw')-cash('expense')
  const moves=d.history.filter(e=>['deposit','withdraw'].includes(e.type)).reverse()
  return <><div className="ds-box"><div className="spread"><div><small>{d.me.name} · {d.reg}</small><h2>{opened?'Shift open':'Shift closed'}</h2></div>
- <div className="row">{opened&&admin&&<><button disabled={d.offline} onClick={()=>show('Cash in')}><ArrowDownLeft/>Cash in</button><button disabled={d.offline} onClick={()=>show('Cash out')}><ArrowUpRight/>Cash out</button></>}
- <button disabled={!!d.offline||!!d.localCount} className="primary" onClick={()=>show(opened?'Close shift':'Open shift')}>{opened?'Close shift':'Open shift'}</button></div></div>
+ <div className="row">{opened&&(admin||d.cashAccess)&&<><button onClick={()=>show('Cash in')}><ArrowDownLeft/>Cash in</button><button onClick={()=>show('Cash out')}><ArrowUpRight/>Cash out</button></>}
+ <button className="primary" onClick={()=>show(opened?'Close shift':'Open shift')}>{opened?'Close shift':'Open shift'}</button></div></div>
  {opened&&<div className="ds-metrics drawer">{[['Opening float',shift.data.amount],['Net sales',total(bills,v=>v.total)],['Cash in',cash('deposit')],['Cash out',cash('withdraw')],['Expenses',cash('expense')],['Expected cash',expected]].map(([k,n])=><div key={k}><small>{k}</small><strong>{money(n)}</strong></div>)}</div>}
- {(d.offline||!!d.localCount)&&<p>Connect and sync pending sales before opening or closing a shift.</p>}</div>
+ {(d.offline||!!d.localCount)&&<p>Saved on this device. Use the same cashier and device until sync finishes.</p>}</div>
  <h3>Cash movements</h3>{table(['Time','Cashier','Type','Reason','Amount'],moves.map(e=>[date(e.time),e.name,e.type==='deposit'?'Cash in':'Cash out',e.data.reason||e.data.name,money(e.data.amount)]))}
  <h3>Shift history</h3>{table(['Cashier','Register','Time','Shift','Cash','Expected','Variance'],d.history.filter(e=>['open','close'].includes(e.type)).reverse().map(e=>[e.name,e.register,date(e.time),e.type,money(e.data.amount),e.type==='close'?money(e.data.expected):'—',e.type==='close'?money(e.data.amount-e.data.expected):'—']))}</>
 }

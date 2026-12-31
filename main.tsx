@@ -2,7 +2,7 @@ import {Dash,People,ShiftPanel,SearchBox} from './Dashboard'
 import {rank,personMatch} from './search'
 import {Products,ProductEditor} from './Products'
 import {readProducts,billName} from './product-csv.js'
-import {prepare,updateCatalog,forgetKey,unlock,pending,enqueue,acknowledge,display} from './offline'
+import {prepare,updateCatalog,forgetKey,unlock,pending,queueAction,acknowledge,display,localDraft,saveLocalDraft,clearLocalDraft} from './offline'
 import {choosePrinter,printUsb} from './printer'
 /// <reference types="vite/client" />
 import React,{useState as state,useEffect as effect,useRef} from 'react'
@@ -71,6 +71,45 @@ if(recovery.type==='recovery')history.replaceState({},'','/')
 let current:any=null,localLogin=false,loading:any=null
 class ConnectionError extends Error{}
 let manualOffline=false,retryAfter=0
+const queuedActions=['sale','open','close','customer','deposit','withdraw']
+const synced=(v,row)=>row.event.type==='customer'?v.customers.some(c=>c.id===row.event.id):v.history.some(e=>e.id===row.event.id&&e.actor===v.me.id&&e.type===row.event.type)
+async function confirmSaved(v,rows){
+ for(const row of rows)if(synced(v,row))await acknowledge(v,row.event.id)
+}
+let cacheSession=''
+async function localWrite(v,a,b,session){
+ if(token!==session)throw Error('Session locked')
+ const rows=await pending(v)
+ const view=display(v,rows,true)
+ const blocked=localLogin||manualOffline||!navigator.onLine||Date.now()<retryAfter
+ // An approval PIN must never enter the queue. Only authorize these sales live.
+ if(a==='sale'&&b.approval){
+  if(blocked||rows.length)throw Error('Sync before requesting administrator approval.')
+  const result=await remote(a,b,session)
+  await clearLocalDraft(v)
+  return result
+ }
+ const request=b.request||crypto.randomUUID()
+ const existing=rows.find(r=>r.payload.request===request)
+ if(existing)return existing.event
+ const event=await queueAction(view,a,{...b,request})
+ if(blocked||rows.length||session!==token)return event
+ const payload=a==='sale'?b:{...event.data,request,offlineTime:event.time}
+ try{
+  // Keep the normal invoice number for a successful online checkout.
+  return await remote(a,payload,session)
+ }catch(e){
+  if(e instanceof ConnectionError){
+   retryAfter=Date.now()+5000
+   return event
+  }
+  // Explicit rejection before a sale was confirmed. Keep the cart for correction.
+  if(a==='sale')await saveLocalDraft(v,{lines:b.lines,customer:b.customer,customerId:b.customerId,discount:b.discount})
+  await acknowledge(v,request)
+  throw e
+ }
+}
+
 window.addEventListener('online',()=>{retryAfter=0})
 const unavailable='No connection. Sales can continue offline. Other changes need internet.'
 async function remote(a,b:any={},session=token){
@@ -84,6 +123,10 @@ async function remote(a,b:any={},session=token){
   v=await r.json()
   if(a==='state'&&Array.isArray(v?.receiptLogos)){
    for(const row of v.history||[]){
+    if(row.data?.offlineTime&&row.data.offlineTime<=row.time+60000){
+     row.syncedAt=row.time
+     row.time=row.data.offlineTime
+    }
     const store=row.data?.store
     if(Number.isInteger(store?.logoIndex)){
      store.logo=v.receiptLogos[store.logoIndex]
@@ -103,7 +146,7 @@ async function remote(a,b:any={},session=token){
 }
 async function readState(b,session){
  let offline=localLogin,error='',v=current
- if(!localLogin&&current?.hosted&&(manualOffline||Date.now()<retryAfter))offline=true
+ if(!localLogin&&current?.hosted&&(manualOffline||!navigator.onLine||Date.now()<retryAfter))offline=true
  if(!offline){
   try{
    // Retry only a read. Never replay a write on a transport failure.
@@ -124,30 +167,39 @@ async function readState(b,session){
 
  let rows=await pending(v)
  if(!offline&&rows.length){
+  let sent=false
   for(const row of rows){
+   if(synced(v,row))continue
    if(session!==token)return
    try{
-    await remote('sale',row.payload,session)
-    await acknowledge(v,row.payload.request)
+    await remote(row.event.type,row.payload,session)
+    sent=true
    }catch(e){
     if(e.message==='Session locked')throw e
     if(e instanceof ConnectionError)offline=true
-    else error=row.event.data.invoice+' · '+e.message
+    else error=(row.event.data.invoice||row.event.type)+' · '+e.message
     break
    }
   }
-  if(!offline)try{
+  if(!offline&&sent)try{
    const fresh=await remote('state',b,session)
    if(session!==token)return
    current=v=fresh
    rows=await pending(v)
   }catch(e){if(!(e instanceof ConnectionError))throw e;offline=true}
  }
- if(!offline&&catalog&&!catalog.startsWith("Saving")){
-  try{await updateCatalog(v);if(token===session)catalogStatus('Offline checkout ready · '+v.products.filter(p=>!p.disabled).length+' active')}
-  catch{catalogStatus('Catalog not saved. Check device storage.')}
+ if(!offline&&cacheSession===session){
+  try{
+   await updateCatalog(v)
+   if(token!==session)return
+   if(rows.length){await confirmSaved(v,rows);rows=await pending(v)}
+   catalogStatus('Offline checkout ready · '+v.products.filter(p=>!p.disabled).length+' active')}
+  catch{error='Offline snapshot failed. Check device storage.';catalogStatus(error)}
  }
- return display(v,rows,offline,error)
+ const view=display(v,rows,offline,error)
+ const draft=await localDraft(v)
+ if(draft)view.draft=draft
+ return view
 }
 async function api(a,b:any={}){
  if(desktop)return desktop.invoke(a,b,token)
@@ -172,7 +224,7 @@ async function api(a,b:any={}){
   loading={session,promise};return promise
  }
  if(a==='lock'){
-  forgetKey();catalogStatus('')
+  forgetKey();cacheSession='';catalogStatus('')
   manualOffline=false;retryAfter=0
   const wasLocal=localLogin
   current=null;localLogin=false
@@ -180,19 +232,24 @@ async function api(a,b:any={}){
   return
  }
  const v=current
- try{
-  if(localLogin||v?.hosted&&manualOffline)throw new ConnectionError('This action needs a connection. Offline checkout is available.')
-  return await remote(a,b)
- }catch(e){
-  if(!(e instanceof ConnectionError)||!v?.hosted)throw e
-  if(a==='draft')return
-  if(a!=='sale')throw e
-  if(!manualOffline&&!localLogin)retryAfter=Date.now()+2000
-  try{return await enqueue(v,b)}catch(err){
-   if(err instanceof DOMException)throw Error('Device storage failed. Check sales before retrying.')
-   throw err
+ if(v?.hosted){
+  if(a==='draft')return saveLocalDraft(v,b)
+  if(queuedActions.includes(a)){
+   const session=token,run=async()=>{
+    if(session!==token||current?.me.id!==v.me.id)throw Error('Session locked')
+    try{return await localWrite(current,a,b,session)}
+    catch(e){if(e instanceof DOMException)throw Error('Local storage error. Check My sales before retrying.');throw e}
+   }
+   return navigator.locks? navigator.locks.request('sn-local-write',run):run()
+  }
+  if(localLogin||manualOffline||!navigator.onLine)throw new ConnectionError('This action needs a connection. Offline checkout is available.')
+  if(a==='hold'||a==='resume'){
+   const result=await remote(a,b)
+   await clearLocalDraft(v)
+   return result
   }
  }
+ return remote(a,b)
 }
 const round=n=>Math.round((n+Number.EPSILON)*100)/100,fmt=n=>Number(n).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}),rs=n=>'Rs. '+fmt(n)
 const tz='Asia/Colombo',date=n=>new Date(n).toLocaleString('en-GB',{timeZone:tz,dateStyle:'medium',timeStyle:'short'}),day=n=>new Date(n).toLocaleDateString('sv-SE',{timeZone:tz})
@@ -364,7 +421,15 @@ if(v?.hosted&&!localLogin){
  const session=token
  try{
   await prepare(login,current)
-  if(session===token){await updateCatalog(current);catalogStatus('Offline checkout ready · '+current.products.filter(p=>!p.disabled).length+' active')}
+  if(session===token){
+   cacheSession=session
+   const saved=current
+   await updateCatalog(saved)
+   if(session!==token)return
+   const waiting=await pending(saved)
+   await confirmSaved(saved,waiting)
+   if(waiting.length&&session===token)await refresh()
+   catalogStatus('Offline checkout ready · '+current.products.filter(p=>!p.disabled).length+' active')}
  }catch{if(session===token)catalogStatus('Catalog not saved. Check device storage.')}
 }
 notice(localLogin?'Offline checkout · sign in again when connected':'Welcome, '+u.name)}}/>}</>}
@@ -672,9 +737,9 @@ return <div className="app"><nav><ShoppingBasket color="#c4f479"/>{nav.map(([nam
  <button onClick={()=>directPrint(failedPrint.sale,failedPrint.copy)}>Retry print</button>
  <button aria-label="Dismiss printer warning" onClick={()=>setFailedPrint(null)}><X/></button>
 </div>}
-{(d.offline||d.localCount>0)&&<div className="offline-note"><Cloud/>{d.localCount||0} sales on this device · {d.localError||(localLogin?'Sign in online with the same account to sync':d.offline?'Offline · sales saved here until reconnection':'Waiting to sync')}
+{(d.offline||d.localCount>0)&&<div className="offline-note"><Cloud/>{d.localCount||0} changes waiting · {d.localError||(localLogin?'Sign in online with the same account to sync':d.offline?'Offline · saved on this device':'Waiting to sync')}
 {localLogin?<button onClick={lock}>Sign in</button>:<button onClick={()=>networkMode(false)}>{paused?'Go online':'Retry sync'}</button>}</div>}
-{page===0&&!opened?<div className="gate"><div className="ds-box"><Clock size={36}/><h2>Open a shift to start selling</h2><p>{me.name} · {d.reg}</p><p>{d.offline?'Connect to open a shift. You can continue offline once it is open.':'Count the opening cash in your drawer and enter the amount.'}</p><button className="primary" disabled={d.offline||!!d.localCount} onClick={()=>show('Open shift')}>Open shift</button><button onClick={()=>path(4)}>Shift history</button></div></div>:page===0?<div className="sale"><section className="catalog"><div className="row"><label className="search"><Search/><input inputMode="none" ref={input} value={q} placeholder={t('Search products… (F2)','භාණ්ඩ සොයන්න')} onChange={e=>{search(e.target.value);highlight(0);category('')}}/></label><label className="search"><ScanLine/><input inputMode="numeric" placeholder="Barcode or SKU" title="Enter 0 for a manual item" ref={scan}/></label><button className="green" onClick={()=>code(scan.current.value)}>Add</button><button onClick={()=>path(1)}><PauseCircle/>{navName(1)}</button></div>
+{page===0&&!opened?<div className="gate"><div className="ds-box"><Clock size={36}/><h2>Open a shift to start selling</h2><p>{me.name} · {d.reg}</p><p>{d.offline?'Open a shift on this device. Sign in online later to sync.':'Count the opening cash in your drawer and enter the amount.'}</p><button className="primary" onClick={()=>show('Open shift')}>Open shift</button><button onClick={()=>path(4)}>Shift history</button></div></div>:page===0?<div className="sale"><section className="catalog"><div className="row"><label className="search"><Search/><input inputMode="none" ref={input} value={q} placeholder={t('Search products… (F2)','භාණ්ඩ සොයන්න')} onChange={e=>{search(e.target.value);highlight(0);category('')}}/></label><label className="search"><ScanLine/><input inputMode="numeric" placeholder="Barcode or SKU" title="Enter 0 for a manual item" ref={scan}/></label><button className="green" onClick={()=>code(scan.current.value)}>Add</button><button onClick={()=>path(1)}><PauseCircle/>{navName(1)}</button></div>
 <div className="row scroll">{['',...new Set<string>(active.map(p=>p.category))].map(c=><button className={c===cat?'chosen':''} key={c} onClick={()=>{category(c);search('');highlight(0)}}>{label(c)||t('All products','සියලු භාණ්ඩ')}{c===cat&&<b>{visible.length}</b>}</button>)}</div>
 <div className="cards">{visible.map((p,i)=><button key={p.id} title={[p.name,p.si,rs(p.price)+' / '+p.unit,p.qty+' '+t('in stock','තොගයේ')].join(' · ')} className={'product '+(q&&i===index?'chosen':'')} onClick={()=>add(p)}><div className="image">{p.image?<img loading="lazy" decoding="async" referrerPolicy="no-referrer" style={{objectFit:"contain",background:"white"}} src={p.image} onError={e=>{if(!e.currentTarget.src.endsWith('/icon.svg'))e.currentTarget.src='/icon.svg'}}/>:<ShoppingBasket size={52}/>}<small className={p.qty<=p.min?'low':''}>{p.qty}</small></div><strong>{si?p.si:p.name}</strong><span>{si?p.name:p.si}</span><b>{rs(p.price)}{p.unit!=='Each'&&' / '+p.unit}</b><div><Plus/>{t('Add to cart','එකතු කරන්න')}</div></button>)}</div>{!visible.length&&<p>{products.length?'No matching products':'Add products in Products to start selling.'}</p>}</section>
 <section className="cart"><div className="row"><h3>{t('Transaction details','බිල්පත')}</h3><b>{cart.length}</b><button disabled={!cart.length} onClick={hold}><PauseCircle/>{t('Hold','රඳවන්න')}</button></div><button onClick={()=>show('Customer')}><UserPlus/>{draft.customer||t('Add customer','පාරිභෝගිකයා')}<ChevronRight/></button>
@@ -688,6 +753,9 @@ return <div className="app"><nav><ShoppingBasket color="#c4f479"/>{nav.map(([nam
 {page===2&&<>{admin&&<button onClick={()=>exportCSV([['Invoice','Time','Type','Cashier','Method','Amount'],...history.filter(e=>['sale','refund'].includes(e.type)).map(e=>[e.data.invoice,date(e.time),e.type,e.name,e.data.method,e.data.total])])}>Export all sales</button>}<SearchBox {...{q,search}} placeholder="Invoice, customer or cashier"/>{salesTable(saleList.filter(e=>matchesInvoice(e,q.trim().toUpperCase())||[e.name,e.data.customer,e.data.invoice,e.data.offlineRef,day(e.time),e.data.method,...e.data.items.flatMap(p=>[p.name,p.si])].join(' ').toLowerCase().includes(q.toLowerCase())).reverse())}</>}
 {(page===3||page===7)&&<><SearchBox {...{q,search}} placeholder="Search by name or phone"/><button className="green" onClick={()=>person(page===3?'Customer details':'Supplier')}><Plus/>Add {page===3?'customer':'supplier'}</button>{table(page===3?['Name','Phone',admin?'Credit balance':'Credit on my sales']:['Name','Phone'],(page===3?d.customers:d.suppliers).filter(c=>personMatch(c,q)).map(p=>page===3?[p.name,p.phone,rs(net(v=>v.credit||0,history.filter(e=>['sale','refund'].includes(e.type)&&e.data.customerId===p.id)))]:[p.name,p.phone]))}</>}
 {page===7&&<><h3>Goods received</h3>{table(['GRN','Supplier','Reference','Item','Batch','Expiry','Qty','Cost','Paid','Due'],history.filter(e=>e.type==='purchase').reverse().map(e=>[e.id.slice(0,8),e.data.supplier,e.data.reason,e.data.name,e.data.batch,e.data.expiry,e.data.delta,rs(e.data.total),rs(e.data.paid),rs(e.data.balance)]))}</>}
+{(page===4||page===11)&&!!d.localEntries?.length&&<details><summary>Waiting to sync ({d.localCount})</summary>
+<p>Sync with the same account on this device. Do not enter these transactions again.</p>
+{table(['Time','Action','Reference','Amount'],d.localEntries.map(e=>[date(e.time),e.type,e.reference,e.amount==null?'—':rs(e.amount)]))}</details>}
 {page===4&&<ShiftPanel {...{d,shift,opened,admin,show,table,date}}/>}
 {page===5&&<><Dash {...{d,day,path,opened,show,si}} report={(start,end)=>{since(start);until(end);path(9)}}/>
 <div className="spread"><h3>Recent sales</h3><button onClick={()=>path(2)}>All sales <ArrowRight/></button></div>{salesTable(saleList.slice(-6).reverse())}</>}
@@ -707,7 +775,7 @@ return <div className="app"><nav><ShoppingBasket color="#c4f479"/>{nav.map(([nam
 <details><summary>Stock movements</summary>{table(['Time','Type','Product','Change','Reference','By'],history.filter(e=>['purchase','count','adjust'].includes(e.type)).reverse().map(e=>[date(e.time),e.type,e.data.name,e.data.delta,[e.data.supplier,e.data.reason].join(' '),e.name]))}</details></Products>}
 {page===8&&<><div className="ds-box spread"><div><small>Expenses in period</small><h2>{rs(expenses)}</h2></div>{range}</div><SearchBox {...{q,search}} placeholder="Expense or cashier"/><button className="green" onClick={()=>show('Expense')}>Record expense</button>{table(['Date','Cashier','Expense','Amount'],filtered.filter(e=>e.type==='expense'&&filterRows(e.name,e.data.name)).reverse().map(e=>[date(e.time),e.name,e.data.name,rs(e.data.amount)]))}</>}
 {page===10&&<><div className="ds-box spread"><h3>Staff access</h3><b>{d.staff.filter(u=>u.active).length} active · {d.staff.filter(u=>u.pin).length} with PIN</b></div><SearchBox {...{q,search}} placeholder="Staff name or role"/><button className="green" onClick={()=>show('Staff',{active:true})}>New cashier</button>{table(['Staff','Role','Status','PIN',''],d.staff.filter(u=>filterRows(u.name,u.role)).map(u=>[u.name,u.role,u.active?'Active':'Disabled',u.pin?'Set':'Not set',<button onClick={()=>show('Staff',{...u,pin:''})}>Edit / reset PIN</button>]))}</>}
-{page===11&&<><h3>{d.dev?'Local development · cloud disabled':d.sync} · {d.pending} pending</h3>{d.error}{d.hosted?<p>Cloudflare · Online register</p>:<p>Last sync {d.last?date(+d.last):'—'}</p>}<div className="row">{!d.hosted&&!d.dev&&<button onClick={()=>send('sync')}>Retry sync</button>}<button onClick={()=>api('backup').then(b=>desktop?notice(b.saved?'Backup saved':'Backup canceled'):save(b,d.hosted?'register.json':'register.sqlite')).catch(e=>notice(e.message))}>{d.hosted?'Export register JSON':'Backup SQLite database'}</button></div>{table(['Register','Last contact','Pending','Authorization'],d.devices.map(r=>[r.register,r.seen||'—',r.waiting??d.pending,r.revoked?'Revoked':r.register===d.reg?'This register':desktop?'Cloud managed':<button onClick={()=>send('revoke',{device:r.device})}>Revoke</button>]))}
+{page===11&&<><h3>{d.dev?'Local development · cloud disabled':d.sync} · {d.hosted?d.localCount:d.pending} pending</h3>{d.error}{d.hosted?<p>IndexedDB on this device · Cloudflare sync</p>:<p>Last sync {d.last?date(+d.last):'—'}</p>}<div className="row">{!d.hosted&&!d.dev&&<button onClick={()=>send('sync')}>Retry sync</button>}<button onClick={()=>api('backup').then(b=>desktop?notice(b.saved?'Backup saved':'Backup canceled'):save(b,d.hosted?'register.json':'register.sqlite')).catch(e=>notice(e.message))}>{d.hosted?'Export register JSON':'Backup SQLite database'}</button></div>{table(['Register','Last contact','Pending','Authorization'],d.devices.map(r=>[r.register,r.seen||'—',r.waiting??d.pending,r.revoked?'Revoked':r.register===d.reg?'This register':desktop?'Cloud managed':<button onClick={()=>send('revoke',{device:r.device})}>Revoke</button>]))}
 {table(['Pending event','Type'],d.queue.map(r=>[r.id,history.find(e=>e.id===r.id)?.type]))}</>}
 {page===12&&<><SearchBox {...{q,search}} placeholder="Action, cashier, invoice or register"/>{table(['Date','Register','Actor','Action','Record','Approval'],[...history].reverse().filter(e=>filterRows(e.register,e.name,e.type,e.data.invoice,e.data.name)).map(e=>[date(e.time),e.register,e.name,e.type,e.data.invoice||e.data.name||e.id,e.data.approved]))}</>}
 {page===14&&admin&&<Stocktake key={d.countDraft?.id||'new'} {...{d,table,exportCSV,send,busy,notice}}/>}
@@ -731,7 +799,7 @@ return <div className="app"><nav><ShoppingBasket color="#c4f479"/>{nav.map(([nam
  </section>
  <section className="sn-tile">
   <h3><Cloud/>Offline & sync</h3>
-  <strong>{d.sync} · {d.localCount||0} local sales waiting</strong>
+  <strong>{d.sync} · {d.localCount||0} changes waiting</strong>
   <p>Sign in online once to save the catalog. Keep device data until all sales sync.</p>
   <div><button onClick={()=>path(11)}>Devices & backups</button>{d.hosted&&<button onClick={()=>networkMode(!paused)}>{paused?'Go online':'Work offline'}</button>}</div>
  </section>
