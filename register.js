@@ -75,9 +75,16 @@ const sessions=hosted?{
 let catalog,staff,history,settings,drafts,held,customers,suppliers,devices,revoked
 // A fresh object or replay must never match a browser's cached state.
 let revision=null
+// Retain one copy of each receipt logo during replay. Stored events stay intact.
+const logos=new Map()
 function apply(e){
 revision=null
 const {type,data:d,actor,id,register}=e
+if(hosted&&(type==='sale'||type==='refund')&&typeof d.store?.logo==='string'&&d.store.logo){
+ const logo=d.store.logo
+ if(!logos.has(logo))logos.set(logo,logo)
+ d.store.logo=logos.get(logo)
+}
 const move=(p,n)=>p.qty=quantity(p.qty+n)
 if(type==='catalog-reset'){
  catalog.clear()
@@ -110,6 +117,7 @@ if(type==='revoke')revoked.add(d.device)
 if(type!=='draft')history.push(e)
 }
 function replay(){
+logos.clear()
 catalog=new Map();staff=new Map();history=[];drafts=new Map();held=new Map();customers=[];suppliers=[];devices=new Map();revoked=new Set()
 settings={name:'SN Super Mart',address:'',phone:'',email:'',footer:'අප සමඟ ගනුදෙනු කළාට ස්තුතියි!',minutes:0}
 for(const row of db.prepare('select payload from events order by rowid').iterate())apply(JSON.parse(row.payload))
@@ -187,8 +195,8 @@ const {password,pin}=sample(key)
 db.transaction(()=>{enroll();set('password',hash(password));record('staff',{...staff.get('Admin'),hash:hash(pin)});for(const p of seed)record('product',p)})()
 }
 let busy=false,error='',retry=0,next=0
-const pendingSales=()=>db.prepare("select count(*) n from events where synced=0 and json_extract(payload,'$.type')='sale'").get().n
-const pending=()=>db.prepare('select count(*) n from events where synced=0').get().n
+const pendingSales=()=>hosted?0:db.prepare("select count(*) n from events where synced=0 and json_extract(payload,'$.type')='sale'").get().n
+const pending=()=>hosted?0:db.prepare('select count(*) n from events where synced=0').get().n
 async function sync(initial=false){
 if(!cloud||busy||(!initial&&!get('ready')))return
 busy=true
@@ -300,7 +308,19 @@ if(hosted&&a==='state'){
  revision??=uuid()
  if(b.revision===revision)return res.json({unchanged:true,revision})
 }
-if(a==='state')return res.json({...publicInfo(),revision,settings,me:{id:u.id,name:u.name,role:u.role},products:list.map(safe),draft:drafts.get(reg+u.id)||{},pendingSales:pendingSales(),held:[...held.values()].filter(e=>local(e)&&(admin||own(e))),customers,history:history.filter(e=>admin||own(e)&&['sale','refund','open','close'].includes(e.type)).map(e=>e.type==='staff'?{...e,data:{name:e.data.name}}:event(e)),pending:pending(),...admin&&{countDraft:JSON.parse(get('countDraft')||'null'),staff:[...staff.values()].map(({id,name,role,active,hash})=>({id,name,role,active,pin:!!hash})),suppliers,error,last:get('last'),devices:JSON.parse(get('devices')||'null')||[...devices.values()],queue:db.prepare('select id from events where synced=0').all()}})
+// Only include logos from the authenticated user's visible receipts.
+const receiptLogos=[],indices=new Map()
+function historyEntry(e){
+ if(e.type==='staff')return {...e,data:{name:e.data.name}}
+ const row=event(e)
+ const logo=row.data.store?.logo
+ if(hosted&&logo&&(e.type==='sale'||e.type==='refund')){
+  if(!indices.has(logo))indices.set(logo,receiptLogos.push(logo)-1)
+  row.data.store={...row.data.store,logo:undefined,logoIndex:indices.get(logo)}
+ }
+ return row
+}
+if(a==='state')return res.json({...publicInfo(),revision,settings,me:{id:u.id,name:u.name,role:u.role},products:list.map(safe),draft:drafts.get(reg+u.id)||{},pendingSales:pendingSales(),held:[...held.values()].filter(e=>local(e)&&(admin||own(e))),customers,history:history.filter(e=>admin||own(e)&&['sale','refund','open','close'].includes(e.type)).map(historyEntry),receiptLogos,pending:pending(),...admin&&{countDraft:JSON.parse(get('countDraft')||'null'),staff:[...staff.values()].map(({id,name,role,active,hash})=>({id,name,role,active,pin:!!hash})),suppliers,error,last:get('last'),devices:JSON.parse(get('devices')||'null')||[...devices.values()],queue:hosted?[]:db.prepare('select id from events where synced=0').all()}})
 if(a==='lock'){sessions.delete(token);record('lock',{},u);return res.json({})}
 if(a==='sync'){check(admin);await sync();return res.json({})}
 if(a==='backup'){check(admin);if(desktop)return res.json({saved:await db.backup()});return res.type('application/octet-stream').send(db.serialize())}

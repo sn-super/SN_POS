@@ -82,6 +82,15 @@ export default {
       return fail('Invalid request',403)
     const length = Number(request.headers.get('Content-Length') ?? Infinity)
     if (length > 1800000) return fail('Request exceeds register storage limit',413)
-    return env.REGISTERS.getByName('primary').fetch(request)
+    try {
+      return await env.REGISTERS.getByName('primary').fetch(request)
+    } catch (err) {
+      // Never expose request data or internal exception details.
+      const reason=String(err?.message)
+      if (/quota|daily limit|free tier|rows read|rows written/i.test(reason))
+        return fail('Cloudflare register usage limit reached.',503)
+      if (/memory/i.test(reason)) return fail('Register memory limit reached.',503)
+      return fail('Register temporarily unavailable.',503)
+    }
   }
 }

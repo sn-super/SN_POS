@@ -82,6 +82,16 @@ async function remote(a,b:any={},session=token){
   r=await fetch('/api/'+a,{method:'POST',headers:{'Content-Type':'application/json',Authorization:session},body:JSON.stringify(b),signal:controller.signal})
   if(r.ok&&a==='backup')return r.blob()
   v=await r.json()
+  if(a==='state'&&Array.isArray(v?.receiptLogos)){
+   for(const row of v.history||[]){
+    const store=row.data?.store
+    if(Number.isInteger(store?.logoIndex)){
+     store.logo=v.receiptLogos[store.logoIndex]
+     delete store.logoIndex
+    }
+   }
+   delete v.receiptLogos
+  }
  }catch{
   throw new ConnectionError(unavailable)
  }finally{clearTimeout(timer)}
