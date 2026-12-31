@@ -251,3 +251,34 @@ console.log('Verified checkout on lost connection and manual offline mode with n
  isolated.close()
  console.log('Verified offline shift, cash movements, draft recovery, new credit customer and idempotent replay')
 }
+
+{
+ const access=await storage.offlineStatus()
+ assert.equal(access.available,true)
+ assert.equal(access.mode,'email')
+ const database=await new Promise((resolve,reject)=>{
+  const request=indexedDB.open('sn-register',1)
+  request.onsuccess=()=>resolve(request.result)
+  request.onerror=()=>reject(request.error)
+ })
+ const edit=fn=>new Promise((resolve,reject)=>{
+  const tx=database.transaction('local','readwrite')
+  tx.oncomplete=resolve
+  tx.onabort=()=>reject(tx.error)
+  fn(tx.objectStore('local'))
+ })
+ await edit(s=>{
+  const read=s.get('unlock')
+  read.onsuccess=()=>{s.put(read.result,'previousUnlock');s.delete('unlock')}
+ })
+ assert.equal((await storage.offlineStatus()).backup,true)
+ const backup=await unlock(credentials)
+ assert.equal(backup.recovered,true)
+ assert.equal(backup.reg,'REG-02')
+ await assert.rejects(unlock({...credentials,password:'not-correct'}),/last successful/)
+ await edit(s=>s.delete('previousUnlock'))
+ assert.equal((await storage.offlineStatus()).available,false)
+ await assert.rejects(unlock(credentials),/No offline copy/)
+ database.close()
+ console.log('Verified backup-only unlock, wrong password rejection and missing local data')
+}

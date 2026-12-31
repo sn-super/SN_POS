@@ -2,7 +2,7 @@ import {Dash,People,ShiftPanel,SearchBox} from './Dashboard'
 import {rank,personMatch} from './search'
 import {Products,ProductEditor} from './Products'
 import {readProducts,billName} from './product-csv.js'
-import {prepare,updateCatalog,forgetKey,unlock,pending,queueAction,acknowledge,display,localDraft,saveLocalDraft,clearLocalDraft} from './offline'
+import {prepare,updateCatalog,forgetKey,unlock,offlineStatus,pending,queueAction,acknowledge,display,localDraft,saveLocalDraft,clearLocalDraft} from './offline'
 import {choosePrinter,printUsb} from './printer'
 /// <reference types="vite/client" />
 import React,{useState as state,useEffect as effect,useRef} from 'react'
@@ -113,7 +113,7 @@ async function localWrite(v,a,b,session){
 window.addEventListener('online',()=>{retryAfter=0})
 const unavailable='No connection. Sales can continue offline. Other changes need internet.'
 async function remote(a,b:any={},session=token){
- if(a!=='lock'&&manualOffline)throw new ConnectionError(unavailable)
+ if(a!=='lock'&&a!=='info'&&manualOffline)throw new ConnectionError(unavailable)
  const controller=new AbortController()
  const timer=setTimeout(()=>controller.abort(),a==='draft'?1800:a==='state'?25000:12000)
  let r,v
@@ -138,6 +138,7 @@ async function remote(a,b:any={},session=token){
  }catch{
   throw new ConnectionError(unavailable)
  }finally{clearTimeout(timer)}
+ if(r.status===503&&v?.error==='Cloudflare register usage limit reached.')throw new ConnectionError(v.error)
  if(r.status>=500&&!v?.error?.includes('administrator secrets')){
   throw new ConnectionError(unavailable)
  }
@@ -204,9 +205,11 @@ async function readState(b,session){
 async function api(a,b:any={}){
  if(desktop)return desktop.invoke(a,b,token)
  if(a==='info'){
-  try{return await remote(a,b)}catch(e){
+  const local=await offlineStatus().catch(()=>({available:false,backup:false,mode:'',blocked:true}))
+  try{return {...await remote(a,b),local}}catch(e){
    if(!(e instanceof ConnectionError))throw e
-   return {hosted:true,enrolled:localStorage.offlineLogin==='pin',sync:'Offline'}
+   return {hosted:true,enrolled:local.available&&local.mode==='pin',sync:'Offline',local,
+    quota:e.message==='Cloudflare register usage limit reached.'}
   }
  }
  if(a==='login'){
@@ -260,6 +263,10 @@ function Status({info}){const [online,set]=state(navigator.onLine);effect(()=>{c
 const label=!online?(desktop?'Local SQLite':'Offline'):info.sync||'Online'
 return <div className="status"><i style={{background:({'Offline':'orange','Syncing':'dodgerblue','Sync error':'tomato'})[label]}}/>{label}{!info.dev&&info.pendingSales>0?' · '+info.pendingSales+' pending':''}<em/><Monitor size={17}/>{info.reg||'REG-01'}</div>}
 function Login({info,start,si}){
+const offlineHint=info.local?.blocked?'Browser storage unavailable. Use your usual browser profile.':
+ !info.local?.available?'No offline copy here. Use your original browser profile or retry when online.':
+ info.local.backup?'Backup available. Use your last sign-in and verify stock and shift before selling.':
+ info.local.mode==='pin'?'Use the last PIN saved in this browser.':info.local.mode==='email'?'Use the last email and password saved for offline access.':'Use your last sign-in on this device.'
 const [direct,chooseOffline]=state(false),[keypad,showKeypad]=state(false)
 const [pin,tab]=state(!!info.enrolled&&recovery.type!=='recovery'),[digits,set]=state(''),[show,toggle]=state(false),[busy,wait]=state(false),[msg,message]=state(''),[reset,mode]=state(recovery.type==='recovery'?'recover':'')
 const submitting=useRef(false),entry=useRef<HTMLInputElement>(null)
@@ -318,7 +325,7 @@ return <main className="login summit">
 }}>
 {pin&&!keypad&&<div className="lock-orb" aria-hidden="true"><Lock/></div>}
 <h1>{reset?'Reset password':'Welcome back'}</h1>
-<p aria-live="polite">{busy?'Signing in…':info.sync==='Offline'?'Use your last online sign-in on this device.':reset?'SN Super Mart POS':pin?'Enter your staff PIN':'Sign in to your staff account.'}</p>
+<p aria-live="polite">{busy?'Signing in…':info.sync==='Offline'?(info.quota?'Cloudflare daily limit reached. ':'')+offlineHint:reset?'SN Super Mart POS':pin?'Enter your staff PIN':'Sign in to your staff account.'}</p>
 {pin?<div className="pin-controls">
  <div className="dots">
   <input ref={entry} aria-label="Six-digit staff PIN" type="password" autoComplete="off" inputMode="numeric" maxLength={6} value={digits} disabled={busy} onChange={e=>changePin(e.target.value)}/>
@@ -334,7 +341,7 @@ return <main className="login summit">
 {reset!=='recover'&&<label>Email address<div><input type="email" required name="email" autoComplete="username" placeholder="Enter email address"/></div></label>}
 {reset!=='reset'&&<label>{!desktop&&!info.hosted&&!reset&&<button type="button" className="forgot" onClick={()=>{mode('reset');message('')}}>Forgot password?</button>}{reset?'New password':'Password'}<div><input required autoComplete={reset?'new-password':'current-password'} name="password" placeholder="Enter password" type={show?'text':'password'}/><button type="button" aria-label="Show or hide password" onClick={()=>toggle(!show)}>{show?<EyeOff/>:<Eye/>}</button></div></label>}
 {!info.hosted&&info.enrolled===false&&!reset&&<label><input required type="checkbox" name="authorize"/> {desktop?'Pair this PC with SN POS and enable offline login':('Authorize '+info.reg+' for offline use')}</label>}</>}
-{!desktop&&!reset&&localStorage.offlineLogin&&<label className="offline-toggle"><input type="checkbox" checked={direct} disabled={busy} onChange={e=>{chooseOffline(e.target.checked);tab(e.target.checked?localStorage.offlineLogin==='pin':!!info.enrolled);set('');message('')}}/> Work offline</label>}
+{!desktop&&!reset&&info.local?.available&&<label className="offline-toggle"><input type="checkbox" checked={direct} disabled={busy} onChange={e=>{chooseOffline(e.target.checked);tab(e.target.checked?info.local.mode==='pin':!!info.enrolled);set('');message('')}}/> Work offline</label>}
 {msg&&<aside role="alert">{msg}</aside>}<button hidden={pin} type="submit" className="primary" disabled={busy}>{busy?'Please wait…':reset==='reset'?'Send reset link':reset?'Save password':'Sign in'}<ArrowRight/></button>
 </form></section><footer className="lock-footer"><InstallApp/></footer></main>}
 const thanks='අප සමඟ ගනුදෙනු කළාට ස්තුතියි!'

@@ -69,22 +69,31 @@ export function updateCatalog(v:any){
   await transaction('readwrite',s=>{
    if(last&&last.user===a.user&&last.reg===a.reg&&String(last.salt)===String(a.salt))s.put(last,'previousUnlock')
    else s.delete('previousUnlock')
-   return s.put({salt:a.salt,iv,data,user:a.user,reg:a.reg},'unlock')
+   return s.put({salt:a.salt,iv,data,user:a.user,reg:a.reg,mode:a.mode},'unlock')
   })
   localStorage.offlineLogin=a.mode
  }).catch(e=>{if(a===active)previous='';throw e})
  return saving
 }
+async function snapshot(){
+ const primary=await get('unlock')
+ return {saved:primary||await get('previousUnlock'),backup:!primary}
+}
+export async function offlineStatus(){
+ const {saved,backup}=await snapshot()
+ return {available:!!saved,backup:!!saved&&backup,mode:saved?.mode||localStorage.offlineLogin}
+}
 export async function unlock(login:any){
- const saved=await get('unlock')
- if(!saved)throw Error('Sign in online once on this device before using offline checkout.')
+ const {saved,backup}=await snapshot()
+ if(!saved)throw Error('No offline copy in this browser. Use the original browser profile or sign in when the register is online.')
  if(Number(localStorage.nextUnlock)>Date.now())throw Error('Please wait before trying again.')
  let v
  try{
   const key=await deviceKey(login,saved.salt)
   const read=async record=>JSON.parse(new TextDecoder().decode(
    await crypto.subtle.decrypt({name:'AES-GCM',iv:record.iv},key,record.data)))
-  try{v=await read(saved)}catch{
+  try{v=await read(saved);if(backup)v.recovered=true}catch{
+   if(backup)throw Error('Backup locked')
    // A previous snapshot is usable only with this exact login key.
    const prior=await get('previousUnlock')
    if(!prior||prior.reg!==saved.reg||prior.user!==saved.user)throw Error('No backup')
