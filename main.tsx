@@ -1,3 +1,4 @@
+import {pinRanks,readPins} from './quick-pins'
 import {Dash,People,ShiftPanel,SearchBox} from './Dashboard'
 import {rank,personMatch} from './search'
 import {Products,ProductEditor} from './Products'
@@ -7,7 +8,7 @@ import {choosePrinter,printUsb} from './printer'
 /// <reference types="vite/client" />
 import React,{useState as state,useEffect as effect,useRef} from 'react'
 import {createRoot} from 'react-dom/client'
-import {ShoppingBasket,Monitor,Mail,Grip,Eye,EyeOff,ArrowRight,Lock,LockKeyhole,Delete,ShoppingCart,PauseCircle,History,Users,Clock,LayoutDashboard,Package,Truck,ChartColumn,Settings,Cloud,ShieldCheck,Search,ScanLine,Plus,Minus,Trash2,UserPlus,ShoppingBag,X,Printer,Wifi,ChevronRight,Languages,Keyboard,Wallet,ReceiptText} from 'lucide-react'
+import {Pin,ShoppingBasket,Monitor,Mail,Grip,Eye,EyeOff,ArrowRight,Lock,LockKeyhole,Delete,ShoppingCart,PauseCircle,History,Users,Clock,LayoutDashboard,Package,Truck,ChartColumn,Settings,Cloud,ShieldCheck,Search,ScanLine,Plus,Minus,Trash2,UserPlus,ShoppingBag,X,Printer,Wifi,ChevronRight,Languages,Keyboard,Wallet,ReceiptText} from 'lucide-react'
 import barcode from 'jsbarcode'
 import '@fontsource-variable/manrope'
 import '@fontsource/noto-sans-sinhala/400.css'
@@ -544,7 +545,25 @@ const match=p=>{
 const term=q.trim().toLowerCase(),text=[p.name,p.si,p.aliases,p.barcode,p.id].join(' ').toLowerCase()
 return rank(p,term)>0||text.includes(term)||/^[a-z]{4,20}$/.test(term)&&text.split(' ').some(w=>Math.abs(w.length-term.length)<=1&&near(w,term))
 }
-const active=products.filter(p=>!p.disabled),visible=active.filter(p=>(!cat||p.category===cat)&&match(p)).sort((a,b)=>q?rank(b,q.trim().toLowerCase())-rank(a,q.trim().toLowerCase()):Number(!!b.image)-Number(!!a.image))
+const pinKey='sn.quickPins.v1.'+d.reg
+const [pins,setPins]=state(()=>readPins(pinKey))
+const active=products.filter(p=>!p.disabled)
+const ranks=React.useMemo(()=>desktop?new Map<string,number>():pinRanks(products,pins),[products,pins])
+const pinnedTab=':quick-pins:'
+const visible=active.filter(p=>(cat===pinnedTab?ranks.has(p.id):!cat||p.category===cat)&&match(p))
+ .sort((a,b)=>q?rank(b,q.trim().toLowerCase())-rank(a,q.trim().toLowerCase()):
+  ((ranks.get(b.id)??-1)-(ranks.get(a.id)??-1))||Number(!!b.image)-Number(!!a.image))
+effect(()=>{document.querySelector('.catalog .cards')?.scrollTo(0,0)},[cat,q])
+function togglePin(id){
+ const pinned=ranks.has(id)
+ const next={first:pins.first.filter(v=>v!==id),hidden:pins.hidden.filter(v=>v!==id)}
+ if(pinned)next.hidden.push(id)
+ else next.first.unshift(id)
+ try{localStorage.setItem(pinKey,JSON.stringify(next))}catch{return notice('Unable to save pins on this device')}
+ setPins(next)
+ highlight(0)
+ notice(pinned?t('Unpinned','ඉවත් කළා'):t('Pinned first on this device','මුලට එක් කළා'))
+}
 function put(p,n,replace=false){
 const idx=lines.findIndex(l=>l.id===p.id),count=Math.round((n+(!replace&&idx>=0?lines[idx].count:0))*1000)/1000
 if(!Number.isFinite(count)||count<0||count>=1e8||p.unit==='Each'&&!Number.isInteger(count))return notice('Check quantity')
@@ -750,8 +769,15 @@ return <div className="app"><nav><ShoppingBasket color="#c4f479"/>{nav.map(([nam
 {(d.offline||d.localCount>0)&&<div className="offline-note"><Cloud/>{d.localCount||0} changes waiting · {d.localError||(localLogin?'Sign in online with the same account to sync':d.offline?'Offline · saved on this device':'Waiting to sync')}
 {localLogin?<button onClick={lock}>Sign in</button>:<button onClick={()=>networkMode(false)}>{paused?'Go online':'Retry sync'}</button>}</div>}
 {page===0&&!opened?<div className="gate"><div className="ds-box"><Clock size={36}/><h2>Open a shift to start selling</h2><p>{me.name} · {d.reg}</p><p>{d.offline?'Open a shift on this device. Sign in online later to sync.':'Count the opening cash in your drawer and enter the amount.'}</p><button className="primary" onClick={()=>show('Open shift')}>Open shift</button><button onClick={()=>path(4)}>Shift history</button></div></div>:page===0?<div className="sale"><section className="catalog"><div className="row"><label className="search"><Search/><input inputMode="none" ref={input} value={q} placeholder={t('Search products… (F2)','භාණ්ඩ සොයන්න')} onChange={e=>{search(e.target.value);highlight(0);category('')}}/></label><label className="search"><ScanLine/><input inputMode="numeric" placeholder="Barcode or SKU" title="Enter 0 for a manual item" ref={scan}/></label><button className="green" onClick={()=>code(scan.current.value)}>Add</button><button onClick={()=>path(1)}><PauseCircle/>{navName(1)}</button></div>
-<div className="row scroll">{['',...new Set<string>(active.map(p=>p.category))].map(c=><button className={c===cat?'chosen':''} key={c} onClick={()=>{category(c);search('');highlight(0)}}>{label(c)||t('All products','සියලු භාණ්ඩ')}{c===cat&&<b>{visible.length}</b>}</button>)}</div>
-<div className="cards">{visible.map((p,i)=><button key={p.id} title={[p.name,p.si,rs(p.price)+' / '+p.unit,p.qty+' '+t('in stock','තොගයේ')].join(' · ')} className={'product '+(q&&i===index?'chosen':'')} onClick={()=>add(p)}><div className="image">{p.image?<img loading="lazy" decoding="async" referrerPolicy="no-referrer" style={{objectFit:"contain",background:"white"}} src={p.image} onError={e=>{if(!e.currentTarget.src.endsWith('/icon.svg'))e.currentTarget.src='/icon.svg'}}/>:<ShoppingBasket size={52}/>}<small className={p.qty<=p.min?'low':''}>{p.qty}</small></div><strong>{si?p.si:p.name}</strong><span>{si?p.name:p.si}</span><b>{rs(p.price)}{p.unit!=='Each'&&' / '+p.unit}</b><div><Plus/>{t('Add to cart','එකතු කරන්න')}</div></button>)}</div>{!visible.length&&<p>{products.length?'No matching products':'Add products in Products to start selling.'}</p>}</section>
+<div className="row scroll">{['',...desktop?[]:[pinnedTab],...new Set<string>(active.map(p=>p.category))].map(c=><button className={c===cat?'chosen':''} key={c} onClick={()=>{category(c);search('');highlight(0)}}>{c===pinnedTab?<><Pin size={14}/>{t('Pinned','මුලට')}</>:label(c)||t('All products','සියලු භාණ්ඩ')}{c===cat&&<b>{visible.length}</b>}</button>)}</div>
+<div className="cards">{visible.map((p,i)=>{
+const product=<button key={p.id} title={[p.name,p.si,rs(p.price)+' / '+p.unit,p.qty+' '+t('in stock','තොගයේ')].join(' · ')} className={'product '+(q&&i===index?'chosen':'')} onClick={()=>add(p)}><div className="image">{p.image?<img loading="lazy" decoding="async" referrerPolicy="no-referrer" style={{objectFit:"contain",background:"white"}} src={p.image} onError={e=>{if(!e.currentTarget.src.endsWith('/icon.svg'))e.currentTarget.src='/icon.svg'}}/>:<ShoppingBasket size={52}/>}<small className={p.qty<=p.min?'low':''}>{p.qty}</small></div><strong>{si?p.si:p.name}</strong><span>{si?p.name:p.si}</span><b>{rs(p.price)}{p.unit!=='Each'&&' / '+p.unit}</b><div><Plus/>{t('Add to cart','එකතු කරන්න')}</div></button>
+if(desktop)return product
+const pinned=ranks.has(p.id)
+const title=(pinned?t('Unpin','ඉවත් කරන්න'):t('Pin first','මුලට ගන්න'))+' · '+(si?p.si:p.name)
+return <div className="quick-product" key={p.id}>{product}
+<button type="button" className="quick-pin" aria-pressed={pinned} title={title} aria-label={title} onClick={()=>togglePin(p.id)}><Pin size={15} fill={pinned?'currentColor':'none'}/></button></div>
+})}</div>{!visible.length&&<p>{cat===pinnedTab?t('Tap the pin on any product to show it here.','භාණ්ඩයක් මුලට එක් කරන්න.'):products.length?'No matching products':'Add products in Products to start selling.'}</p>}</section>
 <section className="cart"><div className="row"><h3>{t('Transaction details','බිල්පත')}</h3><b>{cart.length}</b><button disabled={!cart.length} onClick={hold}><PauseCircle/>{t('Hold','රඳවන්න')}</button></div><button onClick={()=>show('Customer')}><UserPlus/>{draft.customer||t('Add customer','පාරිභෝගිකයා')}<ChevronRight/></button>
 <div className="items" ref={billList}>{!cart.length?<center><ShoppingBag size={32}/><h4>{t('Your sale is empty','භාණ්ඩ නැත')}</h4>{t('Scan a barcode or tap any item to ring up a sale','බාර්කෝඩය කියවන්න හෝ භාණ්ඩයක් තෝරන්න')}</center>:cart.map((p,i)=><section key={p.id} onClick={()=>select(i)} className={i===selected?'chosen':''}><div className="spread">{si?p.si:p.name}<strong>{rs(lineTotal(p))}</strong></div>
 <button className={'line-off'+(p.unitDiscount?' applied':'')} onClick={()=>show('Item discount',{lineId:p.id,value:'',percent:false})}>

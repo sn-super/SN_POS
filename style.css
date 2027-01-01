@@ -154,3 +154,11 @@ nav button.on{background:var(--lime);color:#151515}
  .print-job[data-narrow="true"] .prices>:nth-child(2){padding-right:4px}
  .print-job[data-narrow="true"] svg.bars{max-width:100%}
 }
+
+@media screen {
+ .catalog .quick-product{position:relative;min-width:0;min-height:0;display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr)}
+ .catalog .quick-pin{position:absolute;top:2px;right:2px;width:30px;height:30px;min-height:0;min-width:0;padding:0;display:grid;place-items:center;border-radius:9px;background:#fffffff2;color:#596660;border:1px solid #dfe6df;box-shadow:0 1px 3px #1425140d}
+ .catalog .quick-pin[aria-pressed=true]{color:#265510;background:#dafaad;border-color:#add47d}
+ .catalog .quick-pin svg{width:15px;height:15px;transform:rotate(28deg)}
+ .catalog .quick-pin:hover,.catalog .quick-pin:focus-visible{border-color:#438b23;outline:2px solid #438b23;outline-offset:-2px}
+}
