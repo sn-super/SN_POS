@@ -130,12 +130,12 @@ console.log('Verified catalog rollback, replacement, replay and one-time limit')
  assert.deepEqual((await call('state')).products.filter(p=>p.barcode===base.barcode).map(p=>p.qty),[base.qty-1,7])
  await acknowledge(state,sale.request)
  const discounted={...sale,request:crypto.randomUUID(),lines:[{id:base.id,count:2,unitDiscount:3},{id:pair[1].id,count:1}],discount:2,total:50,received:50}
- await assert.rejects(enqueue(local,discounted),/approval/)
+
  for(const unitDiscount of [-1,15,3.111]){
   assert.ok((await call('sale',{...discounted,lines:[{id:base.id,count:2,unitDiscount}]})).error)
  }
  assert.equal((await call('hold',discounted)).data.lines[0].unitDiscount,3)
- const saved=await enqueue(state,discounted)
+ const saved=await enqueue({...state,me:{...state.me,role:'USER'}},discounted)
  assert.equal(saved.data.items[0].sum,24)
  const pendingItem=(await pending(state)).find(r=>r.payload.request===discounted.request)
  const paid=await call('sale',pendingItem.payload)
@@ -148,7 +148,7 @@ console.log('Verified catalog rollback, replacement, replay and one-time limit')
  const rest=await call('refund',{id:paid.id,request:crypto.randomUUID(),reason:'Test'})
  assert.equal(refund.data.total+rest.data.total,50)
  await acknowledge(state,discounted.request)
- console.log('Verified per-item discounts, held bill, offline approval, sync and partial refunds')
+ console.log('Verified per-item discounts, held bill, offline staff checkout, sync and partial refunds')
  console.log('Verified same-barcode variations, offline prices, receipt and independent quantities')
 }
 {

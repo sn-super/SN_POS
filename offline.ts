@@ -202,7 +202,6 @@ export const rupees=(price,count)=>Math.round(Math.round(price*100)*Math.round(c
 export async function enqueue(v,b){
  const shift=v.history.filter(e=>e.actor===v.me.id&&e.register===v.reg&&['open','close'].includes(e.type)).pop()
  if(shift?.type!=='open'||b.shiftId&&shift.id!==b.shiftId)throw Error('Open a shift before selling.')
- if(b.approval||(b.discount||b.lines?.some(l=>l.unitDiscount))&&v.me.role!=='ADMIN')throw Error('Administrator approval needs a connection.')
  if(!/^[a-f0-9-]{36}$/.test(b.request)||!['Cash','Credit','Card','QR','Bank Transfer'].includes(b.method))throw Error('Invalid payment.')
  if(!Number.isFinite(b.total)||b.total>=1e8||!Number.isFinite(b.discount??0)||(b.discount??0)<0||money(b.discount??0)!==(b.discount??0)||money(b.received)!==b.received||b.received>=1e8)throw Error('Check the payment amount.')
  if(b.method==='Credit'&&!v.customers.some(c=>c.id===b.customerId&&c.name===b.customer))throw Error('Choose a saved customer for credit.')

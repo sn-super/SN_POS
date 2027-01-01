@@ -328,7 +328,7 @@ if(a==='lock'){sessions.delete(token);record('lock',{},u);return res.json({})}
 if(a==='sync'){check(admin);await sync();return res.json({})}
 if(a==='backup'){check(admin);if(desktop)return res.json({saved:await db.backup()});return res.type('application/octet-stream').send(db.serialize())}
 let approval
-if(!admin&&(a==='refund'||a==='sale'&&(b.discount||b.lines?.some(l=>l.unitDiscount)))){
+if(desktop&&!admin&&(a==='refund'||a==='sale'&&(b.discount||b.lines?.some(l=>l.unitDiscount)))){
  approval=byPin(b.approval)
  check(approval.role==='ADMIN','Administrator PIN required')
 }

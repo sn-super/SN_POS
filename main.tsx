@@ -83,13 +83,6 @@ async function localWrite(v,a,b,session){
  const rows=await pending(v)
  const view=display(v,rows,true)
  const blocked=localLogin||manualOffline||!navigator.onLine||Date.now()<retryAfter
- // An approval PIN must never enter the queue. Only authorize these sales live.
- if(a==='sale'&&b.approval){
-  if(blocked||rows.length)throw Error('Sync before requesting administrator approval.')
-  const result=await remote(a,b,session)
-  await clearLocalDraft(v)
-  return result
- }
  const request=b.request||crypto.randomUUID()
  const existing=rows.find(r=>r.payload.request===request)
  if(existing)return existing.event
@@ -509,6 +502,14 @@ function ProductImport({products,refresh,table}){
   </>}
  </section>
 }
+function TransactionClock(){
+ const [now,setNow]=state(Date.now)
+ effect(()=>{
+  const timer=setInterval(()=>setNow(Date.now()),1000)
+  return ()=>clearInterval(timer)
+ },[])
+ return <time dateTime={new Date(now).toISOString()}>{date(now)}</time>
+}
 function Workspace({d,si,notice,lock,refresh,toggle}){
 const [paused,pause]=state(false)
 function networkMode(value){
@@ -572,7 +573,14 @@ if(count)scrollTarget.current=p.id
 saveDraft({lines:next,discount:0});select(Math.max(0,idx<0?next.length-1:Math.min(next.length-1,idx)));open(null)
 }
 function edit(p,replace=true){if(p)show(p.unit==='Each'?'Quantity':p.unit==='kg'?'Weight':'Volume',{p,replace,value:'',unit:p.unit==='kg'?'g':p.unit==='L'?'ml':'Each'})}
-function add(p){if(!p)return;search('');highlight(0);input.current?.blur();if(p.unit==='Each')put(p,1);else edit(p,false)}
+function add(p){
+ if(!p)return
+ search('');highlight(0)
+ if(p.unit==='Each'){
+  put(p,1)
+  if(!desktop&&window.matchMedia('(pointer:fine)').matches)input.current?.focus({preventScroll:true})
+ }else{input.current?.blur();edit(p,false)}
+}
 function matchesInvoice(e,v){
  return e.data.invoice===v||e.data.offlineRef===v||'OFF-'+e.id.replaceAll('-','').slice(0,12).toUpperCase()===v
 }
@@ -615,7 +623,7 @@ const invalidPayment=!Number.isFinite(received)||received<0||round(received)!==r
  (isCredit&&(!draft.customerId||creditDue<=0))
 function finish(print){
 if(invalidPayment)return notice(isCredit&&!draft.customerId?'Select a customer for credit':'Check the amount received')
-if(!admin&&(draft.discount||lines.some(l=>l.unitDiscount))&&form.approval?.length!==6){if(form.confirm)notice('Enter a six-digit administrator PIN');return change('confirm',true)}
+if(desktop&&!admin&&(draft.discount||lines.some(l=>l.unitDiscount))&&form.approval?.length!==6){if(form.confirm)notice('Enter a six-digit administrator PIN');return change('confirm',true)}
 if(!opened)return notice('Open a shift before selling')
 send('sale',{...draft,wholeRupees:!desktop,shiftId:shift.id,total,method:form.method,received,cash,request:form.request,approval:form.approval},print)}
 const target=modal==='Item discount'?cart.find(p=>p.id===form.lineId):null
@@ -675,7 +683,11 @@ effect(()=>{
    if(desktop||!systemPrint)notice('Receipt sent · '+printJob.sale.data.invoice)
   }catch(e){
    setFailedPrint({...printJob,reason:e.message||'Printer unavailable'})
-  }finally{printing.current=false;queuePrint(null)}
+   }finally{
+   printing.current=false
+   queuePrint(null)
+   if(!desktop&&!printJob.copy&&['Cash','Credit'].includes(printJob.sale.data.method))show('Payment complete',{sale:printJob.sale})
+  }
  }
  const id=requestAnimationFrame(()=>void printNow())
  return()=>{stopped=true;cancelAnimationFrame(id)}
@@ -744,12 +756,15 @@ window.addEventListener('keydown',keys);return()=>window.removeEventListener('ke
 const navName=i=>i===6?t('Products','භාණ්ඩ'):i===14?'Physical stock count':i===2&&admin?t('All sales','සියලු විකුණුම්'):nav[i][si?2:0]
 const saleList=history.filter(e=>e.type==='sale'),filtered=history.filter(e=>day(e.time)>=from&&day(e.time)<=to),bills=filtered.filter(e=>['sale','refund'].includes(e.type)),net=(f,arr=bills)=>sum(arr,e=>(e.type==='refund'?-1:1)*f(e.data)),sales=net(v=>v.total),gross=round(sales-net(v=>sum(v.items,p=>p.count*p.cost))),expenses=sum(filtered.filter(e=>e.type==='expense'),e=>e.data.amount)
 const shift=history.findLast(e=>e.actor===me.id&&e.register===d.reg&&['open','close'].includes(e.type)),opened=shift?.type==='open'
+effect(()=>{
+ if(!desktop&&page===0&&opened&&!modal&&!printJob&&window.matchMedia('(pointer:fine)').matches)input.current?.focus({preventScroll:true})
+},[page,opened,modal,printJob])
 const range=<div className="row">From<input type="date" value={from} onChange={e=>since(e.target.value)}/>To<input type="date" value={to} onChange={e=>until(e.target.value)}/></div>
 const exportCSV=(rows)=>save(new Blob(['\ufeff'+rows.map(row=>row.map(v=>'"'+String(v).replace(/^[=+@-]/,"'$&").replaceAll('"','""')+'"').join(',')).join('\n')],{type:'text/csv'}),'report.csv')
 const table=(headers,rows)=><div className="table"><table><thead><tr>{headers.map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{rows.map((row,i)=><tr key={i}>{row.map((c,j)=><td key={j}>{c}</td>)}</tr>)}</tbody></table>{!rows.length&&<p>No records yet</p>}</div>
 const returns=e=>Object.fromEntries(e.data.items.map(p=>[p.id,Math.round(1000*(p.count-sumReturned(e,p)))/1000]))
 function sumReturned(e,p){return history.filter(r=>r.data.original===e.id).reduce((n,r)=>n+(r.data.items.find(i=>i.id===p.id)?.count||0),0)}
-const salesTable=arr=>table(['Invoice','Date','Cashier','Method','Total',''],arr.map(e=>[e.data.invoice,date(e.time),e.name,e.data.method,rs(e.data.total),<div className="row"><button onClick={()=>show('Receipt',{sale:e,copy:true})}>Receipt</button><button onClick={()=>directPrint(e)}>Print</button>{Object.values(returns(e)).every(n=>n===0)?'Returned':e.data.provisional?'Pending sync':e.register!==d.reg?'Original register only':<button onClick={()=>show('Refund',{id:e.id,counts:returns(e),request:crypto.randomUUID()})}>Refund</button>}</div>]))
+const salesTable=arr=>table(['Invoice','Date & time','Cashier','Method','Total',''],arr.map(e=>[e.data.invoice,date(e.data.offlineTime||e.time),e.name,e.data.method,rs(e.data.total),<div className="row"><button onClick={()=>show('Receipt',{sale:e,copy:true})}>Receipt</button><button onClick={()=>directPrint(e)}>Print</button>{Object.values(returns(e)).every(n=>n===0)?'Returned':e.data.provisional?'Pending sync':e.register!==d.reg?'Original register only':<button onClick={()=>show('Refund',{id:e.id,counts:returns(e),request:crypto.randomUUID()})}>Refund</button>}</div>]))
 const low=products.filter(p=>p.qty<=p.min)
 const person=(type)=>show(type,{name:'',phone:''})
 const discounts=v=>round((v.discount||0)+sum(v.items,p=>p.unitDiscount?round((p.wholeRupees?rupees(p.originalPrice,p.count):round(p.originalPrice*p.count))-p.sum):0))
@@ -759,7 +774,7 @@ const details=[['Credit issued (net)',rs(net(v=>v.credit||0))],['Invoices',nBill
 const filterRows=(...cells)=>cells.join(' ').toLowerCase().includes(q.trim().toLowerCase())
 const headers=['Staff','Bills','Net sales','Cash','Other','Discounts','Refunds','Average']
 return <div className="app"><nav><ShoppingBasket color="#c4f479"/>{nav.map(([name,Icon],i)=>(admin||i<5)&&<button key={name} title={navName(i)} aria-label={navName(i)} className={page===i?'on':''} onClick={()=>path(i)}><Icon/></button>)}<div style={{flex:1}}/><button title="Shortcuts" onClick={()=>show('Shortcuts')}><Keyboard/></button><button title="Lock F6" onClick={lock}><LockKeyhole/></button></nav>
-<div className="workspace"><header><h2>{page===0?t('Create Transaction','නව විකිණීම'):navName(page)}</h2><Status info={d}/>{d.hosted&&!localLogin&&<button className="offline-action" onClick={()=>networkMode(!paused)}>{paused?'Go online':'Work offline'}</button>}<button aria-label="Printer settings" title="Printer settings" onClick={()=>show('Printer')}><Printer/></button><button onClick={toggle}><Languages/>{si?'EN':'සිං'}</button><button onClick={lock}>{me.name}<LockKeyhole/></button></header>
+<div className="workspace"><header><h2>{page===0?t('Create Transaction','නව විකිණීම'):navName(page)}</h2>{!desktop&&page===0&&<TransactionClock/>}<Status info={d}/>{d.hosted&&!localLogin&&<button className="offline-action" onClick={()=>networkMode(!paused)}>{paused?'Go online':'Work offline'}</button>}<button aria-label="Printer settings" title="Printer settings" onClick={()=>show('Printer')}><Printer/></button><button onClick={toggle}><Languages/>{si?'EN':'සිං'}</button><button onClick={lock}>{me.name}<LockKeyhole/></button></header>
 {failedPrint&&!printJob&&<div className="offline-note print-warning" role="alert">
  <Printer/><span><b>Check printer · {failedPrint.sale.data.invoice}</b> {failedPrint.reason} Check paper before retrying.</span>
  <button onClick={()=>show('Printer')}>Printer settings</button>
@@ -768,7 +783,7 @@ return <div className="app"><nav><ShoppingBasket color="#c4f479"/>{nav.map(([nam
 </div>}
 {(d.offline||d.localCount>0)&&<div className="offline-note"><Cloud/>{d.localCount||0} changes waiting · {d.localError||(localLogin?'Sign in online with the same account to sync':d.offline?'Offline · saved on this device':'Waiting to sync')}
 {localLogin?<button onClick={lock}>Sign in</button>:<button onClick={()=>networkMode(false)}>{paused?'Go online':'Retry sync'}</button>}</div>}
-{page===0&&!opened?<div className="gate"><div className="ds-box"><Clock size={36}/><h2>Open a shift to start selling</h2><p>{me.name} · {d.reg}</p><p>{d.offline?'Open a shift on this device. Sign in online later to sync.':'Count the opening cash in your drawer and enter the amount.'}</p><button className="primary" onClick={()=>show('Open shift')}>Open shift</button><button onClick={()=>path(4)}>Shift history</button></div></div>:page===0?<div className="sale"><section className="catalog"><div className="row"><label className="search"><Search/><input inputMode="none" ref={input} value={q} placeholder={t('Search products… (F2)','භාණ්ඩ සොයන්න')} onChange={e=>{search(e.target.value);highlight(0);category('')}}/></label><label className="search"><ScanLine/><input inputMode="numeric" placeholder="Barcode or SKU" title="Enter 0 for a manual item" ref={scan}/></label><button className="green" onClick={()=>code(scan.current.value)}>Add</button><button onClick={()=>path(1)}><PauseCircle/>{navName(1)}</button></div>
+{page===0&&!opened?<div className="gate"><div className="ds-box"><Clock size={36}/><h2>Open a shift to start selling</h2><p>{me.name} · {d.reg}</p><p>{d.offline?'Open a shift on this device. Sign in online later to sync.':'Count the opening cash in your drawer and enter the amount.'}</p><button className="primary" onClick={()=>show('Open shift')}>Open shift</button><button onClick={()=>path(4)}>Shift history</button></div></div>:page===0?<div className="sale"><section className="catalog"><div className="row"><label className="search"><Search/><input ref={input} value={q} placeholder={t('Search products… (F2)','භාණ්ඩ සොයන්න')} onChange={e=>{search(e.target.value);highlight(0);category('')}}/></label><label className="search"><ScanLine/><input inputMode="numeric" placeholder="Barcode or SKU" title="Enter 0 for a manual item" ref={scan}/></label><button className="green" onClick={()=>code(scan.current.value)}>Add</button><button onClick={()=>path(1)}><PauseCircle/>{navName(1)}</button></div>
 <div className="row scroll">{['',...desktop?[]:[pinnedTab],...new Set<string>(active.map(p=>p.category))].map(c=><button className={c===cat?'chosen':''} key={c} onClick={()=>{category(c);search('');highlight(0)}}>{c===pinnedTab?<><Pin size={14}/>{t('Pinned','මුලට')}</>:label(c)||t('All products','සියලු භාණ්ඩ')}{c===cat&&<b>{visible.length}</b>}</button>)}</div>
 <div className="cards">{visible.map((p,i)=>{
 const product=<button key={p.id} title={[p.name,p.si,rs(p.price)+' / '+p.unit,p.qty+' '+t('in stock','තොගයේ')].join(' · ')} className={'product '+(q&&i===index?'chosen':'')} onClick={()=>add(p)}><div className="image">{p.image?<img loading="lazy" decoding="async" referrerPolicy="no-referrer" style={{objectFit:"contain",background:"white"}} src={p.image} onError={e=>{if(!e.currentTarget.src.endsWith('/icon.svg'))e.currentTarget.src='/icon.svg'}}/>:<ShoppingBasket size={52}/>}<small className={p.qty<=p.min?'low':''}>{p.qty}</small></div><strong>{si?p.si:p.name}</strong><span>{si?p.name:p.si}</span><b>{rs(p.price)}{p.unit!=='Each'&&' / '+p.unit}</b><div><Plus/>{t('Add to cart','එකතු කරන්න')}</div></button>
@@ -918,7 +933,11 @@ return <div className="quick-product" key={p.id}>{product}
  <button className="primary" disabled={connecting} onClick={testSlip}><Printer/>Print test slip</button>
  <button onClick={reprint} disabled={!saleList.length}>Reprint last sale</button>
 </>:
-modal==='Receipt'?<><Receipt {...form}/><button className="primary" onClick={()=>directPrint(form.sale,form.copy??false)}><Printer/>{t('Print receipt','බිල්පත මුද්‍රණය කරන්න')}</button><button onClick={()=>path(0)}>{t('Back to sale','විකිණීමට ආපසු')}</button></>:modal==='Customer'?<><button onClick={()=>{saveDraft({customer:'',customerId:''});open(null)}}>Walk-in customer</button>{d.customers.map((c,i)=><button key={i} onClick={()=>{saveDraft({customer:c.name,customerId:c.id});open(null)}}>{c.name} · {c.phone}</button>)}<button onClick={()=>person('Customer details')}>New customer</button></>:modal==='Shortcuts'?table(['Key','Action'],[['F2','Search'],['F3','Customer'],['F4 / F5','Quantity / weight'],['F6','Lock'],['F7 / F8','Hold / retrieve'],['F9 / F10','Payment / print'],['F11 / F12','Fullscreen / POS'],['Ctrl + P','Last receipt'],['+ / − / Delete','Edit selected line'],['Esc','Back']]):
+modal==='Payment complete'?<>
+<p>{form.sale.data.invoice}</p>
+<h2 className="spread">{form.sale.data.method==='Credit'?t('Credit balance','ණය ශේෂය'):t('Change due','ඉතිරි මුදල')} <strong>{rs(form.sale.data.method==='Credit'?form.sale.data.credit:form.sale.data.change)}</strong></h2>
+<button autoFocus className="primary" onClick={()=>path(0)}>{t('Next sale','ඊළඟ විකිණීම')}</button>
+</>:modal==='Receipt'?<><Receipt {...form}/><button className="primary" onClick={()=>directPrint(form.sale,form.copy??false)}><Printer/>{t('Print receipt','බිල්පත මුද්‍රණය කරන්න')}</button><button onClick={()=>path(0)}>{t('Back to sale','විකිණීමට ආපසු')}</button></>:modal==='Customer'?<><button onClick={()=>{saveDraft({customer:'',customerId:''});open(null)}}>Walk-in customer</button>{d.customers.map((c,i)=><button key={i} onClick={()=>{saveDraft({customer:c.name,customerId:c.id});open(null)}}>{c.name} · {c.phone}</button>)}<button onClick={()=>person('Customer details')}>New customer</button></>:modal==='Shortcuts'?table(['Key','Action'],[['F2','Search'],['F3','Customer'],['F4 / F5','Quantity / weight'],['F6','Lock'],['F7 / F8','Hold / retrieve'],['F9 / F10','Payment / print'],['F11 / F12','Fullscreen / POS'],['Ctrl + P','Last receipt'],['+ / − / Delete','Edit selected line'],['Esc','Back']]):
 modal==='Payment'?<>
 <h2 className="spread">{t('Total','එකතුව')}<span>{rs(total)}</span></h2>
 <div className="row payment-methods">{paymentMethods.map(m=><button className={form.method===m?'green':''} key={m} onClick={()=>set({...form,method:m,showPad:false,confirm:false,focus:'received',received:'',cash:''})}>{label(m)}</button>)}</div>
@@ -939,7 +958,7 @@ function Editor({modal,form,change,d,admin,send,busy,notice}){
 
 
 const original=modal==='Refund'&&d.history.find(e=>e.id===form.id); const config={
-Staff:'name pin? active',Settings:'name address phone email? footer? logo',Purchase:'supplier amount cost paid? reason batch? expiry?',Count:'amount reason',Adjust:'amount reason',Supplier:'name contact? phone? address? email?', 'Customer details':'name phone?','Cash in':'amount reason','Cash out':'amount reason',Expense:'name amount','Open shift':'amount','Close shift':'amount',Refund:'reason damaged'+(admin?'':' approval'),Transfer:'target'}
+Staff:'name pin? active',Settings:'name address phone email? footer? logo',Purchase:'supplier amount cost paid? reason batch? expiry?',Count:'amount reason',Adjust:'amount reason',Supplier:'name contact? phone? address? email?', 'Customer details':'name phone?','Cash in':'amount reason','Cash out':'amount reason',Expense:'name amount','Open shift':'amount','Close shift':'amount',Refund:'reason damaged'+(desktop&&!admin?' approval':''),Transfer:'target'}
 const labels={si:'Sinhala name',qty:'Opening stock',price:'Selling price',min:'Low stock threshold',mrp:'MRP',pin:'New 6-digit PIN',approval:'Admin PIN',amount:({'Open shift':'Opening cash (Rs.)','Close shift':'Counted cash (Rs.)',Count:'Physical stock',Adjust:'Stock change (+ / −)',Purchase:'Quantity received'})[modal]||'Amount (Rs.)',reason:modal==='Purchase'?'Invoice reference':'Reason'}
 const options={unit:['Each','kg','L'],supplier:d.suppliers?.map(s=>s.name),target:d.staff?.filter(u=>u.active).map(u=>u.id)}
 const action=({'Cash in':'deposit','Cash out':'withdraw','Customer details':'customer','Open shift':'open','Close shift':'close'})[modal]||modal.toLowerCase()
