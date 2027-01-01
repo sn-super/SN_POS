@@ -1,6 +1,6 @@
 import {pinRanks,readPins} from './quick-pins'
 import {Dash,People,ShiftPanel,SearchBox} from './Dashboard'
-import {rank,personMatch} from './search'
+import {productRanker,personMatch} from './search'
 import {Products,ProductEditor} from './Products'
 import {readProducts,billName} from './product-csv.js'
 import {rupees,prepare,updateCatalog,forgetKey,unlock,offlineStatus,pending,queueAction,acknowledge,display,localDraft,saveLocalDraft,clearLocalDraft} from './offline'
@@ -395,12 +395,6 @@ function Receipt({sale,copy=false}){
   </div>
  </article>
 }
-function near(a,b){
- if(a.length<b.length)return near(b,a)
- let i=0
- while(i<b.length&&a[i]===b[i])i++
- return a.slice(i+1)===b.slice(a.length===b.length?i+1:i)
-}
 const words={'Bank Transfer':'බැංකු මාරුව','Credit':'ණය','Cash':'මුදල්','Card':'කාඩ්පත','Bank transfer':'බැංකු මාරුව','Split':'මිශ්‍ර','Payment':'ගෙවීම','Discount':'වට්ටම','Customer':'පාරිභෝගිකයා','Quantity':'ප්‍රමාණය','Weight':'බර','Volume':'පරිමාව','Receipt':'බිල්පත','Produce':'එළවළු හා පලතුරු','Pantry':'ආහාර ද්‍රව්‍ය','Bakery':'බේකරි','Dairy':'කිරි නිෂ්පාදන','Drinks':'බීම','Household':'ගෘහ භාණ්ඩ','Gross profit':'දළ ලාභය','Net profit':'ශුද්ධ ලාභය','Stock value':'තොග වටිනාකම','Low stock':'අඩු තොග','Pending sync':'සමමුහුර්ත කිරීමට','Invoices':'බිල්පත්','Average bill':'සාමාන්‍ය බිල්පත','Discounts':'වට්ටම්','Expenses':'වියදම්','Returns':'ආපසු භාරගැනීම්'}
 const nav:any[]=[['New Sale',ShoppingCart,'නව විකිණීම'],['Held sales',PauseCircle,'රඳවාගත් බිල්'],['My sales',History,'මගේ විකුණුම්'],['Customers',Users,'පාරිභෝගිකයන්'],['My shift',Clock,'මගේ මුරය'],['Dashboard',LayoutDashboard,'උපකරණ පුවරුව'],['Products',Package,'භාණ්ඩ'],['Suppliers',Truck,'සැපයුම්කරුවන්'],['Expenses',Wallet,'වියදම්'],['Reports',ChartColumn,'වාර්තා'],['Staff',ShieldCheck,'කාර්ය මණ්ඩලය'],['Sync',Cloud,'සමමුහුර්ත'],['Audit',ReceiptText,'විගණනය'],['Settings',Settings,'සැකසුම්']]
 function App(){
@@ -542,18 +536,19 @@ const path=i=>{document.querySelector('.panel')?.scrollTo(0,0);go(i);open(null);
 const show=(title,v={})=>{set(v);open(title);buffer.current=''}
 const change=(key,v)=>set(f=>({...f,[key]:v}))
 const saveDraft=v=>{const x={lines,...draft,...v};setDraft(x);write=write.then(()=>api('draft',x)).catch(e=>notice(e.message))}
-const match=p=>{
-const term=q.trim().toLowerCase(),text=[p.name,p.si,p.aliases,p.barcode,p.id].join(' ').toLowerCase()
-return rank(p,term)>0||text.includes(term)||/^[a-z]{4,20}$/.test(term)&&text.split(' ').some(w=>Math.abs(w.length-term.length)<=1&&near(w,term))
-}
 const pinKey='sn.quickPins.v1.'+d.reg
 const [pins,setPins]=state(()=>readPins(pinKey))
 const active=products.filter(p=>!p.disabled)
 const ranks=React.useMemo(()=>desktop?new Map<string,number>():pinRanks(products,pins),[products,pins])
 const pinnedTab=':quick-pins:'
-const visible=active.filter(p=>(cat===pinnedTab?ranks.has(p.id):!cat||p.category===cat)&&match(p))
- .sort((a,b)=>q?rank(b,q.trim().toLowerCase())-rank(a,q.trim().toLowerCase()):
-  ((ranks.get(b.id)??-1)-(ranks.get(a.id)??-1))||Number(!!b.image)-Number(!!a.image))
+const visible=React.useMemo(()=>{
+ const score=productRanker(q)
+ return products.filter(p=>!p.disabled&&(cat===pinnedTab?ranks.has(p.id):!cat||p.category===cat))
+  .map(product=>({product,score:score(product)})).filter(result=>result.score>0)
+  .sort((a,b)=>q.trim()?b.score-a.score:
+   ((ranks.get(b.product.id)??-1)-(ranks.get(a.product.id)??-1))||Number(!!b.product.image)-Number(!!a.product.image))
+  .map(result=>result.product)
+},[products,q,cat,ranks])
 effect(()=>{document.querySelector('.catalog .cards')?.scrollTo(0,0)},[cat,q])
 function togglePin(id){
  const pinned=ranks.has(id)
@@ -783,7 +778,7 @@ return <div className="app"><nav><ShoppingBasket color="#c4f479"/>{nav.map(([nam
 </div>}
 {(d.offline||d.localCount>0)&&<div className="offline-note"><Cloud/>{d.localCount||0} changes waiting · {d.localError||(localLogin?'Sign in online with the same account to sync':d.offline?'Offline · saved on this device':'Waiting to sync')}
 {localLogin?<button onClick={lock}>Sign in</button>:<button onClick={()=>networkMode(false)}>{paused?'Go online':'Retry sync'}</button>}</div>}
-{page===0&&!opened?<div className="gate"><div className="ds-box"><Clock size={36}/><h2>Open a shift to start selling</h2><p>{me.name} · {d.reg}</p><p>{d.offline?'Open a shift on this device. Sign in online later to sync.':'Count the opening cash in your drawer and enter the amount.'}</p><button className="primary" onClick={()=>show('Open shift')}>Open shift</button><button onClick={()=>path(4)}>Shift history</button></div></div>:page===0?<div className="sale"><section className="catalog"><div className="row"><label className="search"><Search/><input ref={input} value={q} placeholder={t('Search products… (F2)','භාණ්ඩ සොයන්න')} onChange={e=>{search(e.target.value);highlight(0);category('')}}/></label><label className="search"><ScanLine/><input inputMode="numeric" placeholder="Barcode or SKU" title="Enter 0 for a manual item" ref={scan}/></label><button className="green" onClick={()=>code(scan.current.value)}>Add</button><button onClick={()=>path(1)}><PauseCircle/>{navName(1)}</button></div>
+{page===0&&!opened?<div className="gate"><div className="ds-box"><Clock size={36}/><h2>Open a shift to start selling</h2><p>{me.name} · {d.reg}</p><p>{d.offline?'Open a shift on this device. Sign in online later to sync.':'Count the opening cash in your drawer and enter the amount.'}</p><button className="primary" onClick={()=>show('Open shift')}>Open shift</button><button onClick={()=>path(4)}>Shift history</button></div></div>:page===0?<div className="sale"><section className="catalog"><div className="row"><label className="search"><Search/><input ref={input} value={q} placeholder={t('Search English, Sinhala or Singlish…','භාණ්ඩ සොයන්න')} onChange={e=>{search(e.target.value);highlight(0);category('')}}/></label><label className="search"><ScanLine/><input inputMode="numeric" placeholder="Barcode or SKU" title="Enter 0 for a manual item" ref={scan}/></label><button className="green" onClick={()=>code(scan.current.value)}>Add</button><button onClick={()=>path(1)}><PauseCircle/>{navName(1)}</button></div>
 <div className="row scroll">{['',...desktop?[]:[pinnedTab],...new Set<string>(active.map(p=>p.category))].map(c=><button className={c===cat?'chosen':''} key={c} onClick={()=>{category(c);search('');highlight(0)}}>{c===pinnedTab?<><Pin size={14}/>{t('Pinned','මුලට')}</>:label(c)||t('All products','සියලු භාණ්ඩ')}{c===cat&&<b>{visible.length}</b>}</button>)}</div>
 <div className="cards">{visible.map((p,i)=>{
 const product=<button key={p.id} title={[p.name,p.si,rs(p.price)+' / '+p.unit,p.qty+' '+t('in stock','තොගයේ')].join(' · ')} className={'product '+(q&&i===index?'chosen':'')} onClick={()=>add(p)}><div className="image">{p.image?<img loading="lazy" decoding="async" referrerPolicy="no-referrer" style={{objectFit:"contain",background:"white"}} src={p.image} onError={e=>{if(!e.currentTarget.src.endsWith('/icon.svg'))e.currentTarget.src='/icon.svg'}}/>:<ShoppingBasket size={52}/>}<small className={p.qty<=p.min?'low':''}>{p.qty}</small></div><strong>{si?p.si:p.name}</strong><span>{si?p.name:p.si}</span><b>{rs(p.price)}{p.unit!=='Each'&&' / '+p.unit}</b><div><Plus/>{t('Add to cart','එකතු කරන්න')}</div></button>

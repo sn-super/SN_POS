@@ -1,4 +1,4 @@
-import {rank} from './search'
+import {productRanker} from './search'
 import React,{useState,useRef} from 'react'
 import {Package,Search,Plus,Pencil,ChevronLeft,ChevronRight,EyeOff,TriangleAlert,PackageX,ImagePlus,Check,X,ClipboardList,ArrowUpDown} from 'lucide-react'
 import './products.css'
@@ -16,8 +16,16 @@ export function Products({products,show,path,t,children}){
  const [q,search]=useState(''),[category,choose]=useState(''),[filter,select]=useState(0),[page,go]=useState(0),[sort,order]=useState('updated')
  const top=useRef<HTMLDivElement>(null)
  const term=q.trim().toLowerCase()
- const matches=products.filter(p=>(!category||p.category===category)&&rank(p,term)>0)
- const rows=matches.filter(p=>!filter||filter===status(p)).sort((a,b)=>term&&rank(a,term)!==rank(b,term)?rank(b,term)-rank(a,term):sort==='name'?a.name.localeCompare(b.name):sort==='qty'?a.qty-b.qty:sort==='price'?b.price-a.price:b.updated-a.updated||a.name.localeCompare(b.name))
+ const {matches,rows}=React.useMemo(()=>{
+  const score=productRanker(term)
+  const results=products.filter(p=>!category||p.category===category)
+   .map(product=>({product,score:score(product)})).filter(result=>result.score>0)
+  const matches=results.map(result=>result.product)
+  const rows=results.filter(({product})=>!filter||filter===status(product))
+   .sort((a,b)=>b.score-a.score||(sort==='name'?a.product.name.localeCompare(b.product.name):sort==='qty'?a.product.qty-b.product.qty:sort==='price'?a.product.price-b.product.price:b.product.updated-a.product.updated||a.product.name.localeCompare(b.product.name)))
+   .map(result=>result.product)
+  return {matches,rows}
+ },[products,category,term,filter,sort])
  const size=24,pages=Math.max(1,Math.ceil(rows.length/size)),current=Math.min(page,pages-1),start=current*size
  const labels=[t('All products','සියලු භාණ්ඩ'),t('Low stock','තොග අඩුයි'),t('Out of stock','තොග අවසන්'),t('Inactive','අක්‍රිය')]
  const flip=n=>{go(n);top.current?.scrollIntoView({block:'start'})}
