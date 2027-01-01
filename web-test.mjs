@@ -154,6 +154,23 @@ console.log('Verified catalog rollback, replacement, replay and one-time limit')
 {
  const before=await call('state')
  const manual=(price,name='Manual item')=>({manual:true,id:'manual:'+crypto.randomUUID(),name,si:name==='Manual item'?'වෙනත් භාණ්ඩ':name,price,count:1})
+ const weighed=before.products.find(p=>p.unit==='kg')
+ const rounded={wholeRupees:true,request:crypto.randomUUID(),method:'Cash',received:400,total:381,
+  lines:[manual(125.25),manual(125.50),manual(125.75),{id:weighed.id,count:0.25,unitDiscount:1}]}
+ await assert.rejects(enqueue(before,{...rounded,total:380}),/total/)
+ const localBill=await enqueue(before,rounded)
+ assert.deepEqual(localBill.data.items.map(p=>p.sum),[125,126,126,4])
+ const queued=(await pending(before)).find(r=>r.payload.request===rounded.request)
+ const paid=await call('sale',queued.payload)
+ assert.equal(paid.data.change,19)
+ assert.deepEqual(paid.data.items,localBill.data.items)
+ assert.equal(paid.data.savings,localBill.data.savings)
+ const partial=await call('refund',{id:paid.id,request:crypto.randomUUID(),reason:'Test',counts:{[weighed.id]:0.125}})
+ const rest=await call('refund',{id:paid.id,request:crypto.randomUUID(),reason:'Test'})
+ assert.equal(partial.data.total,2)
+ assert.equal(partial.data.total+rest.data.total,381)
+ await acknowledge(before,rounded.request)
+ console.log('Verified whole rupees per web item, discounted weights, offline replay, change and refunds')
  const lines=[manual(123.45),manual(45,'පොල්'),manual(75)]
  for(const invalid of [manual(0),manual(-1),manual(1.123),{...manual(10),id:before.products[0].id}]){
   assert.ok((await call('draft',{lines:[invalid]})).error)

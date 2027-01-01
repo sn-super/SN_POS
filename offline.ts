@@ -196,6 +196,9 @@ export async function queueAction(v,action,b){
  return append(v,{...data,request:id,offlineTime:time},event)
 }
 const money=n=>Math.round((n+Number.EPSILON)*100)/100
+// Prices have two decimal places and weighed quantities have three.
+// Multiply integers first so exact half-rupee ties round up.
+export const rupees=(price,count)=>Math.round(Math.round(price*100)*Math.round(count*1000)/100000)
 export async function enqueue(v,b){
  const shift=v.history.filter(e=>e.actor===v.me.id&&e.register===v.reg&&['open','close'].includes(e.type)).pop()
  if(shift?.type!=='open'||b.shiftId&&shift.id!==b.shiftId)throw Error('Open a shift before selling.')
@@ -204,6 +207,7 @@ export async function enqueue(v,b){
  if(!Number.isFinite(b.total)||b.total>=1e8||!Number.isFinite(b.discount??0)||(b.discount??0)<0||money(b.discount??0)!==(b.discount??0)||money(b.received)!==b.received||b.received>=1e8)throw Error('Check the payment amount.')
  if(b.method==='Credit'&&!v.customers.some(c=>c.id===b.customerId&&c.name===b.customer))throw Error('Choose a saved customer for credit.')
  if(!b.lines?.length||new Set(b.lines.map(l=>l.id)).size!==b.lines.length||b.total<=0||!Number.isFinite(b.received))throw Error('Check payment and quantities.')
+ const whole=b.wholeRupees===true
  const items=b.lines.map(line=>{
   const {id,count,unitDiscount=0}=line
   const saved=v.products.find(p=>p.id===id)
@@ -212,7 +216,7 @@ export async function enqueue(v,b){
   if(!p||p.disabled||!Number.isFinite(count)||count<=0||count>=1e8||Math.round(count*1000)/1000!==count||p.unit==='Each'&&!Number.isInteger(count))throw Error('Check the product and quantity.')
   if(!Number.isFinite(unitDiscount)||unitDiscount<0||money(unitDiscount)!==unitDiscount||unitDiscount&&unitDiscount>=p.price)throw Error('Check item discount.')
   const {name,si,category,unit,mrp,cost}=p,price=money(p.price-unitDiscount)
-  return {...(p.manual?{manual:true}:{}),id,name,si,category,unit,price,mrp,cost,count,sum:money(price*count),...(unitDiscount?{unitDiscount,originalPrice:p.price}:{})}
+  return {...(p.manual?{manual:true}:{}),id,name,si,category,unit,price,mrp,cost,count,sum:whole?rupees(price,count):money(price*count),...(whole?{wholeRupees:true}:{}),...(unitDiscount?{unitDiscount,originalPrice:p.price}:{})}
  })
  const subtotal=money(items.reduce((n,p)=>n+p.sum,0)),total=b.total
  if(money(subtotal-(b.discount||0))!==total)throw Error('Check the total before continuing.')
@@ -221,10 +225,10 @@ export async function enqueue(v,b){
  const time=Date.now(),invoice='OFF-'+b.request.replaceAll('-','').slice(0,12).toUpperCase()
  const {name,address,phone,footer,logo}=v.settings
  const data={...b,items,invoice,subtotal,cash,credit:b.method==='Credit'?money(total-cash):0,
-  change:money(b.received-cash),savings:money(items.reduce((n,p)=>n+p.mrp*p.count,0)-total),
+  change:money(b.received-cash),savings:money(items.reduce((n,p)=>n+(whole?rupees(p.mrp,p.count):p.mrp*p.count),0)-total),
   store:{name,address,phone,footer,logo},provisional:true}
  const event={type:'sale',id:b.request,actor:v.me.id,name:v.me.name,register:v.reg,time,data}
- const payload={shiftId:shift.id,method:b.method,lines:b.lines.map(({id,count,unitDiscount,manual,name,price})=>({id,count,...(manual?{manual:true,name,price}:{}),...(unitDiscount?{unitDiscount}:{})})),discount:b.discount||0,
+ const payload={...(whole?{wholeRupees:true}:{}),shiftId:shift.id,method:b.method,lines:b.lines.map(({id,count,unitDiscount,manual,name,price})=>({id,count,...(manual?{manual:true,name,price}:{}),...(unitDiscount?{unitDiscount}:{})})),discount:b.discount||0,
   customer:b.customer||'',customerId:b.customerId||'',request:b.request,total,received:b.received,offlineTime:time}
  return append(v,payload,event)
 }

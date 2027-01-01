@@ -2,7 +2,7 @@ import {Dash,People,ShiftPanel,SearchBox} from './Dashboard'
 import {rank,personMatch} from './search'
 import {Products,ProductEditor} from './Products'
 import {readProducts,billName} from './product-csv.js'
-import {prepare,updateCatalog,forgetKey,unlock,offlineStatus,pending,queueAction,acknowledge,display,localDraft,saveLocalDraft,clearLocalDraft} from './offline'
+import {rupees,prepare,updateCatalog,forgetKey,unlock,offlineStatus,pending,queueAction,acknowledge,display,localDraft,saveLocalDraft,clearLocalDraft} from './offline'
 import {choosePrinter,printUsb} from './printer'
 /// <reference types="vite/client" />
 import React,{useState as state,useEffect as effect,useRef} from 'react'
@@ -254,7 +254,7 @@ async function api(a,b:any={}){
  }
  return remote(a,b)
 }
-const round=n=>Math.round((n+Number.EPSILON)*100)/100,fmt=n=>Number(n).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}),rs=n=>'Rs. '+fmt(n)
+const round=n=>Math.round((n+Number.EPSILON)*100)/100,fmt=n=>Number(n).toLocaleString('en-US',{minimumFractionDigits:!desktop&&Number.isInteger(n)?0:2,maximumFractionDigits:2}),rs=n=>'Rs. '+fmt(n)
 const tz='Asia/Colombo',date=n=>new Date(n).toLocaleString('en-GB',{timeZone:tz,dateStyle:'medium',timeStyle:'short'}),day=n=>new Date(n).toLocaleDateString('sv-SE',{timeZone:tz})
 const save=(blob,name)=>{const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
 const sum=(arr,f)=>round(arr.reduce((n,p)=>n+f(p),0))
@@ -371,7 +371,7 @@ function Receipt({sale,copy=false}){
   <div className="prices headings"><b>සාමාන්‍ය<br/>මිල</b><b>අපේ මිල</b><b>මුදල</b></div>
   {d.items.map(p=>{
    const ourPrice=p.originalPrice??p.price
-   const gross=p.unitDiscount>0?round(ourPrice*p.count):p.sum
+   const gross=p.unitDiscount>0?(p.wholeRupees?rupees(ourPrice,p.count):round(ourPrice*p.count)):p.sum
    const special=round(gross-p.sum)
    return <section key={p.id}>
     <b lang="si">{p.manual?p.si:billName(p.name||p.si||"",p.si&&p.si!==p.name?p.si:"")} · {p.unit==='Each'?p.count:p.count.toFixed(3)+' '+p.unit}</b>
@@ -518,7 +518,10 @@ const admin=d.me.role==='ADMIN',t=(en,s)=>si?s:en
 const label=v=>si&&words[v]||v;const [page,go]=state(admin?5:0),[draft,setDraft]=state<any>(d.draft),[q,search]=state(''),[cat,category]=state(''),[selected,select]=state(0),[index,highlight]=state(0),[modal,open]=state<any>(null),[form,set]=state<any>({}),[from,since]=state(day(Date.now())),[to,until]=state(day(Date.now())),[busy,wait]=state(false)
 const input=useRef<HTMLInputElement>(null),scan=useRef<HTMLInputElement>(null),buffer=useRef(''),clock=useRef(0),saving=useRef(false)
 const billList=useRef<HTMLDivElement>(null),scrollTarget=useRef('')
-const lineTotal=p=>round(round(p.price-(p.unitDiscount||0))*p.count)
+const lineTotal=p=>{
+ const price=round(p.price-(p.unitDiscount||0))
+ return desktop?round(price*p.count):rupees(price,p.count)
+}
 const {products,history,me}=d,lines=(draft.lines||[]).filter(l=>l.manual||products.some(p=>p.id===l.id)),cart=lines.map(l=>({...products.find(p=>p.id===l.id),...l})),item=cart[selected],subtotal=sum(cart,lineTotal),total=round(subtotal-(draft.discount||0))
 React.useLayoutEffect(()=>{
  const list=billList.current
@@ -595,7 +598,7 @@ function finish(print){
 if(invalidPayment)return notice(isCredit&&!draft.customerId?'Select a customer for credit':'Check the amount received')
 if(!admin&&(draft.discount||lines.some(l=>l.unitDiscount))&&form.approval?.length!==6){if(form.confirm)notice('Enter a six-digit administrator PIN');return change('confirm',true)}
 if(!opened)return notice('Open a shift before selling')
-send('sale',{...draft,shiftId:shift.id,total,method:form.method,received,cash,request:form.request,approval:form.approval},print)}
+send('sale',{...draft,wholeRupees:!desktop,shiftId:shift.id,total,method:form.method,received,cash,request:form.request,approval:form.approval},print)}
 const target=modal==='Item discount'?cart.find(p=>p.id===form.lineId):null
 const reduction=target?(form.percent?round(target.price*Number(form.value)/100):Number(form.value)):0
 function applyItemDiscount(amount){
@@ -730,7 +733,7 @@ function sumReturned(e,p){return history.filter(r=>r.data.original===e.id).reduc
 const salesTable=arr=>table(['Invoice','Date','Cashier','Method','Total',''],arr.map(e=>[e.data.invoice,date(e.time),e.name,e.data.method,rs(e.data.total),<div className="row"><button onClick={()=>show('Receipt',{sale:e,copy:true})}>Receipt</button><button onClick={()=>directPrint(e)}>Print</button>{Object.values(returns(e)).every(n=>n===0)?'Returned':e.data.provisional?'Pending sync':e.register!==d.reg?'Original register only':<button onClick={()=>show('Refund',{id:e.id,counts:returns(e),request:crypto.randomUUID()})}>Refund</button>}</div>]))
 const low=products.filter(p=>p.qty<=p.min)
 const person=(type)=>show(type,{name:'',phone:''})
-const discounts=v=>round((v.discount||0)+sum(v.items,p=>p.unitDiscount?round(round(p.originalPrice*p.count)-p.sum):0))
+const discounts=v=>round((v.discount||0)+sum(v.items,p=>p.unitDiscount?round((p.wholeRupees?rupees(p.originalPrice,p.count):round(p.originalPrice*p.count))-p.sum):0))
 const reportRows=d.staff?.map(u=>{const list=bills.filter(e=>e.actor===u.id),n=list.filter(e=>e.type==='sale').length;return [u.name,n,net(v=>v.total,list),net(v=>v.cash,list),net(v=>v.total-v.cash-(v.credit||0),list),net(discounts,list),list.length-n,n?round(net(v=>v.total,list)/n):0]})
 const nBills=bills.filter(e=>e.type==='sale').length
 const details=[['Credit issued (net)',rs(net(v=>v.credit||0))],['Invoices',nBills],['Average bill',rs(nBills?sales/nBills:0)],['Cash',rs(net(v=>v.cash))],['Card',rs(net(v=>['Split','Card'].includes(v.method)?v.total-v.cash:0))],['Bank / QR',rs(net(v=>['Bank transfer','Bank Transfer','QR'].includes(v.method)?v.total:0))],['Discounts',rs(net(discounts))],['Returns',rs(sum(bills.filter(e=>e.type==='refund'),e=>e.data.total))],['Expenses',rs(expenses)]]

@@ -11,6 +11,9 @@ const device=get('device')
 if(!/^REG-[0-9]{2,6}$/.test(reg)||get('register')&&get('register')!==reg)throw Error('Use a permanent unique REG-01 style register ID')
 set('register',reg)
 const check=(v,msg='Access denied')=>{if(!v)throw Error(msg)}
+// Prices have two decimal places and weighed quantities have three.
+// Multiply integers first so exact half-rupee ties round up.
+const rupees=(price,count)=>Math.round(Math.round(price*100)*Math.round(count*1000)/100000)
 const money=n=>Math.round((n+Number.EPSILON)*100)/100,quantity=n=>Math.round(n*1000)/1000
 const number=(v,min=0)=>{check(typeof v==='number'&&Number.isFinite(v)&&v>=min&&v<1e8,'Invalid amount');return v}
 // A shared barcode has at most one original and distinct, explicitly named variations.
@@ -398,26 +401,30 @@ for(const p of source.items){
  const left=remaining(p),count=quantity(number(b.counts?b.counts[p.id]??0:left))
  if(!count)continue
  check(count<=left&&(p.unit!=='Each'||Number.isInteger(count)),'Invalid return quantity')
- const sum=money(left*p.price)-money((left-count)*p.price)
+ const value=q=>p.wholeRupees?rupees(p.price,q):money(q*p.price)
+ const sum=value(left)-value(quantity(left-count))
  items.push({...p,count,sum:money(sum)})
 }
 check(items.length,'Nothing to return')
 const subtotal=money(items.reduce((n,p)=>n+p.sum,0))
 const returned=key=>money(previous.reduce((n,e)=>n+e.data[key],0))
-const total=money(source.total-returned('total')-money((source.subtotal-returned('subtotal')-subtotal)*source.total/source.subtotal))
+const allocate=source.items.every(p=>p.wholeRupees)&&Number.isInteger(source.total)?Math.round:money
+const total=money(source.total-returned('total')-allocate((source.subtotal-returned('subtotal')-subtotal)*source.total/source.subtotal))
 const cash=source.method==='Credit'?money(Math.max(0,total-money(source.credit-returned('credit')))):money(source.cash-returned('cash')-money((source.total-returned('total')-total)*source.cash/source.total))
 return event(write(a,{invoice:source.invoice,method:source.method,original:b.id,customerId:source.customerId||'',credit:source.method==='Credit'?money(total-cash):0,items,subtotal,total,discount:money(subtotal-total),cash,damaged:!!b.damaged,reason:valid(b.reason),approved},b.request))
 }
 const {lines,customer,customerId,discount}=draft();check(discount===money(discount),'Use at most two decimal places')
 check(lines.length&&new Set(lines.map(l=>l.id)).size===lines.length,'Invalid cart')
+// Unmarked sales include older offline queues and Windows registers.
+const whole=!desktop&&b.wholeRupees===true
 const items=lines.map(line=>{
 const {id,count,unitDiscount=0}=line
 const p=line.manual?line:catalog.get(id);check(!p.disabled&&quantity(count)===count&&(p.unit!=='Each'||Number.isInteger(count)),'Invalid quantity')
 const {name,si,category,unit,mrp,cost}=p,price=money(p.price-unitDiscount)
-return {...(p.manual?{manual:true}:{}),id,name,si,category,unit,price,mrp,cost,count,sum:money(price*count),...(unitDiscount?{unitDiscount,originalPrice:p.price}:{})}
+return {...(p.manual?{manual:true}:{}),id,name,si,category,unit,price,mrp,cost,count,sum:whole?rupees(price,count):money(price*count),...(whole?{wholeRupees:true}:{}),...(unitDiscount?{unitDiscount,originalPrice:p.price}:{})}
 })
 const sum=f=>money(items.reduce((n,p)=>n+f(p),0))
-const subtotal=sum(p=>p.sum),total=money(subtotal-discount),savings=money(sum(p=>money(p.mrp*p.count))-total)
+const subtotal=sum(p=>p.sum),total=money(subtotal-discount),savings=money(sum(p=>whole?rupees(p.mrp,p.count):money(p.mrp*p.count))-total)
 check(total>0&&total===b.total,'Check prices and discount')
 const method=b.method;check(['Cash','Credit','QR','Card','Bank Transfer'].includes(method))
 const account=customers.find(c=>c.id===customerId)
